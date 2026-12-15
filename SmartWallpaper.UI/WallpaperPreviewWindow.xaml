@@ -1,6 +1,7 @@
 <Window x:Class="SmartWallpaper.UI.WallpaperPreviewWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SmartWallpaper.UI"
         Title="Wallpaper preview" Height="590" Width="820" MinHeight="420" MinWidth="560"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
         Background="{DynamicResource WindowBackgroundBrush}">
@@ -19,7 +20,7 @@
         <Border Grid.Row="1" Background="{DynamicResource DiagramBackgroundBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10">
             <Grid>
-                <Image x:Name="PreviewImage" Stretch="Uniform" />
+                <local:AsyncWallpaperImage x:Name="PreviewImage" Stretch="Uniform" />
                 <TextBlock x:Name="PreviewUnavailableText" Text="Preview unavailable for this image."
                            Visibility="Collapsed" Foreground="{DynamicResource SecondaryTextBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />

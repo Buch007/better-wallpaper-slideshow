@@ -4,24 +4,31 @@
              xmlns:local="clr-namespace:SmartWallpaper.UI"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#CBD4CE" />
-        <SolidColorBrush x:Key="SidebarBrush" Color="#D8E0DA" />
-        <SolidColorBrush x:Key="SurfaceBrush" Color="#E7ECE8" />
-        <SolidColorBrush x:Key="PopupBackgroundBrush" Color="#EEF1EE" />
-        <SolidColorBrush x:Key="CardBrush" Color="#D8E1DB" />
-        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#1A211E" />
-        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#47524C" />
-        <SolidColorBrush x:Key="MutedTextBrush" Color="#4F5952" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#ABB8AE" />
-        <SolidColorBrush x:Key="AccentBrush" Color="#285F55" />
-        <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="DiagramBackgroundBrush" Color="#B8C7BE" />
+        <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F1F0E8" />
+        <SolidColorBrush x:Key="SidebarBrush" Color="#1D332D" />
+        <SolidColorBrush x:Key="SurfaceBrush" Color="#FBFAF5" />
+        <SolidColorBrush x:Key="PopupBackgroundBrush" Color="#FFFDF8" />
+        <SolidColorBrush x:Key="CardBrush" Color="#E7EADF" />
+        <SolidColorBrush x:Key="PrimaryTextBrush" Color="#202D27" />
+        <SolidColorBrush x:Key="SecondaryTextBrush" Color="#536159" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#77837A" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#D5D9CE" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#365F4C" />
+        <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFDF7" />
+        <SolidColorBrush x:Key="DiagramBackgroundBrush" Color="#DDE2D6" />
+        <SolidColorBrush x:Key="SidebarMutedTextBrush" Color="#B7C7BD" />
+        <SolidColorBrush x:Key="SidebarHoverBrush" Color="#2C453B" />
+        <SolidColorBrush x:Key="SidebarSelectionBrush" Color="#D5DDB8" />
+        <SolidColorBrush x:Key="SidebarForegroundBrush" Color="#20372F" />
+        <SolidColorBrush x:Key="LogoMarkBrush" Color="#D5DDB8" />
+        <SolidColorBrush x:Key="LogoMarkForegroundBrush" Color="#20372F" />
+        <SolidColorBrush x:Key="HeroSurfaceBrush" Color="#243A32" />
+        <SolidColorBrush x:Key="HeroForegroundBrush" Color="#FFFDF7" />
+        <SolidColorBrush x:Key="HeroMutedTextBrush" Color="#C3D0C6" />
+        <SolidColorBrush x:Key="HeroTrackBrush" Color="#52645A" />
+        <SolidColorBrush x:Key="FavoriteBrush" Color="#A8752E" />
+        <SolidColorBrush x:Key="OnlineStatusBrush" Color="#B7CF90" />
         <SolidColorBrush x:Key="DangerBrush" Color="#A3303D" />
-        <SolidColorBrush x:Key="SceneSkyBrush" Color="#C7D5D4" />
-        <SolidColorBrush x:Key="SceneSunBrush" Color="#D9CBAE" />
-        <SolidColorBrush x:Key="SceneFarBrush" Color="#9DAFA4" />
-        <SolidColorBrush x:Key="SceneMiddleBrush" Color="#849989" />
-        <SolidColorBrush x:Key="SceneNearBrush" Color="#708675" />
 
         <Style TargetType="Window">
             <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}" />
@@ -228,7 +235,7 @@
             <Setter Property="Background" Value="Transparent" />
         </Style>
         <Style x:Key="SidebarNavButtonStyle" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarMutedTextBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="12,9" />
             <Setter Property="Margin" Value="0,2" />
@@ -243,13 +250,17 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Background" Value="{DynamicResource CardBrush}" />
-                                <Setter TargetName="NavigationSurface" Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                                <Setter TargetName="NavigationSurface" Property="Background" Value="{DynamicResource SidebarSelectionBrush}" />
+                                <Setter TargetName="NavigationSurface" Property="BorderBrush" Value="{DynamicResource SidebarSelectionBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
                             </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="NavigationSurface" Property="Background" Value="{DynamicResource CardBrush}" />
-                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsChecked" Value="False" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="NavigationSurface" Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+                            </MultiTrigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="NavigationSurface" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             </Trigger>

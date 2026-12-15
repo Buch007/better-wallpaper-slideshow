@@ -7,73 +7,57 @@
         mc:Ignorable="d"
         Title="SmartWallpaper" Height="820" Width="1220" MinHeight="700" MinWidth="1020"
         WindowStartupLocation="CenterScreen">
-    <Window.Resources>
-        <local:WallpaperThumbnailConverter x:Key="WallpaperThumbnailConverter" />
-    </Window.Resources>
-    <Grid Background="{DynamicResource WindowBackgroundBrush}">
+    <Grid x:Name="RootLayout" Background="{DynamicResource WindowBackgroundBrush}" IsHitTestVisible="False">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="224" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <Viewbox Grid.ColumnSpan="2" Stretch="UniformToFill" IsHitTestVisible="False" Opacity="0.28">
-            <Canvas Width="1600" Height="900">
-                <Rectangle Width="1600" Height="900" Fill="{DynamicResource SceneSkyBrush}" />
-                <Ellipse Canvas.Left="1240" Canvas.Top="116" Width="88" Height="88"
-                         Fill="{DynamicResource SceneSunBrush}" Opacity="0.72" />
-                <Path Data="M 0,560 C 220,465 370,485 570,360 C 770,235 910,460 1120,380 C 1320,305 1470,390 1600,315 L 1600,900 L 0,900 Z"
-                      Fill="{DynamicResource SceneFarBrush}" />
-                <Path Data="M 0,635 C 250,515 430,615 665,500 C 890,390 1035,540 1260,465 C 1400,420 1500,510 1600,445 L 1600,900 L 0,900 Z"
-                      Fill="{DynamicResource SceneMiddleBrush}" />
-                <Path Data="M 0,705 C 250,610 440,690 690,590 C 920,500 1120,655 1330,560 C 1440,510 1530,585 1600,545 L 1600,900 L 0,900 Z"
-                      Fill="{DynamicResource SceneNearBrush}" />
-            </Canvas>
-        </Viewbox>
-
         <Border Grid.Column="0" Background="{DynamicResource SidebarBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-            <Grid Margin="20">
+            <Grid Margin="18,22,18,18">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,32">
-                        <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource AccentBrush}"
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,38">
+                        <Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource LogoMarkBrush}"
                                 VerticalAlignment="Center" Margin="0,0,10,0">
                             <Path Data="M 5,22 L 5,10 L 12,5 L 19,10 L 19,22 Z M 9,22 L 9,16 L 15,16 L 15,22"
-                                  Stroke="{DynamicResource AccentForegroundBrush}" StrokeThickness="1.6"
+                                  Stroke="{DynamicResource LogoMarkForegroundBrush}" StrokeThickness="1.6"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                   Fill="Transparent" Stretch="Uniform" Margin="7" />
                         </Border>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="SmartWallpaper" FontSize="16" FontWeight="SemiBold" />
-                            <TextBlock Text="Desktop library" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" />
+                            <TextBlock Text="SmartWallpaper" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource HeroForegroundBrush}" />
+                            <TextBlock Text="Your desktop, curated" FontSize="11" Foreground="{DynamicResource SidebarMutedTextBrush}" />
                         </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Text="Your workspace" FontSize="12" Foreground="{DynamicResource MutedTextBrush}" Margin="4,0,0,8" />
+                    <TextBlock Text="Your library" FontSize="12" Foreground="{DynamicResource SidebarMutedTextBrush}" Margin="4,0,0,10" />
                     <RadioButton GroupName="MainNavigation" Tag="0" IsChecked="True" AutomationProperties.Name="Overview" Style="{StaticResource SidebarNavButtonStyle}" Checked="Navigate_Checked">
-                        <StackPanel Orientation="Horizontal"><Path Data="M 3,4 L 21,4 L 21,20 L 3,20 Z M 7,15 L 11,11 L 14,14 L 17,10" Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Overview" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><Path Data="M 3,4 L 21,4 L 21,20 L 3,20 Z M 7,15 L 11,11 L 14,14 L 17,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Overview" VerticalAlignment="Center" /></StackPanel>
                     </RadioButton>
                     <RadioButton GroupName="MainNavigation" Tag="1" AutomationProperties.Name="Folders" Style="{StaticResource SidebarNavButtonStyle}" Checked="Navigate_Checked">
-                        <StackPanel Orientation="Horizontal"><Path Data="M 3,7 L 9,7 L 11,9 L 21,9 L 21,19 L 3,19 Z" Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Folders" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><Path Data="M 3,7 L 9,7 L 11,9 L 21,9 L 21,19 L 3,19 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Folders" VerticalAlignment="Center" /></StackPanel>
                     </RadioButton>
                     <RadioButton GroupName="MainNavigation" Tag="2" AutomationProperties.Name="Settings" Style="{StaticResource SidebarNavButtonStyle}" Checked="Navigate_Checked">
-                        <StackPanel Orientation="Horizontal"><Path Data="M 4,6 L 20,6 M 4,12 L 20,12 M 4,18 L 20,18 M 9,4 L 9,8 M 15,10 L 15,14 M 7,16 L 7,20" Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Settings" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><Path Data="M 4,6 L 20,6 M 4,12 L 20,12 M 4,18 L 20,18 M 9,4 L 9,8 M 15,10 L 15,14 M 7,16 L 7,20" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="Settings" VerticalAlignment="Center" /></StackPanel>
                     </RadioButton>
                     <RadioButton GroupName="MainNavigation" Tag="3" AutomationProperties.Name="System" Style="{StaticResource SidebarNavButtonStyle}" Checked="Navigate_Checked">
-                        <StackPanel Orientation="Horizontal"><Path Data="M 4,4 L 20,4 L 20,20 L 4,20 Z M 8,8 L 16,8 M 8,12 L 16,12 M 8,16 L 13,16" Stroke="{DynamicResource SecondaryTextBrush}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="System" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal"><Path Data="M 4,4 L 20,4 L 20,20 L 4,20 Z M 8,8 L 16,8 M 8,12 L 16,12 M 8,16 L 13,16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="18" Height="18" Margin="0,0,10,0"/><TextBlock Text="System" VerticalAlignment="Center" /></StackPanel>
                     </RadioButton>
                 </StackPanel>
 
-                <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                <Border Grid.Row="1" Background="{DynamicResource SidebarHoverBrush}" BorderBrush="{DynamicResource SidebarHoverBrush}"
                         BorderThickness="1" CornerRadius="12" Padding="12">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal">
-                            <Ellipse x:Name="EngineStatusDot" Width="8" Height="8" Fill="{DynamicResource MutedTextBrush}"
+                            <Ellipse x:Name="EngineStatusDot" Width="8" Height="8" Fill="{DynamicResource SidebarMutedTextBrush}"
                                      VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock x:Name="EngineStatusText" Text="Checking engine" FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock x:Name="EngineStatusText" Text="Checking engine" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource HeroForegroundBrush}" />
                         </StackPanel>
                         <Button x:Name="StartEngineButton" Content="Start engine" Style="{StaticResource AccentButtonStyle}"
                                 Click="StartEngine_Click" Visibility="Collapsed" Margin="0,10,0,0" />
@@ -82,7 +66,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Column="1" Margin="24,20,24,20">
+        <Grid Grid.Column="1" Margin="30,24,32,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -91,8 +75,8 @@
 
         <Grid Grid.Row="0" Margin="0,0,0,20">
             <StackPanel>
-                <TextBlock Text="Wallpaper library" FontSize="28" FontWeight="Medium" />
-                <TextBlock Text="Choose the images your desktop cycles through." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,0" />
+                <TextBlock Text="Wallpaper library" FontSize="27" FontWeight="SemiBold" />
+                <TextBlock Text="A considered collection for the space you work in." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" />
             </StackPanel>
         </Grid>
 
@@ -105,69 +89,81 @@
             <TabItem Header="Overview">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,16,8,12">
-                        <TextBlock Text="Now playing" FontSize="20" FontWeight="SemiBold" />
-                        <TextBlock Text="Your current desktop, cycle progress, and quick controls." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,16" />
-                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1" CornerRadius="16" Padding="18">
+                        <TextBlock Text="Now playing" FontSize="21" FontWeight="SemiBold" />
+                        <TextBlock Text="The image on your desktop and what’s coming next." Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,16" />
+                        <Border Background="{DynamicResource HeroSurfaceBrush}" BorderBrush="{DynamicResource HeroSurfaceBrush}"
+                                BorderThickness="1" CornerRadius="18" Padding="8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="1.15*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Height="300" CornerRadius="11" Background="{DynamicResource DiagramBackgroundBrush}"
-                                        ClipToBounds="True" Margin="0,0,22,0">
+                                <Border Grid.Column="0" Height="310" CornerRadius="10" Background="{DynamicResource DiagramBackgroundBrush}"
+                                        ClipToBounds="True" Margin="0,0,8,0">
                                     <Grid>
-                                        <Image x:Name="PreviewImage" Stretch="UniformToFill" Visibility="Collapsed" />
+                                        <local:AsyncWallpaperImage x:Name="PreviewImage" Stretch="UniformToFill" Visibility="Collapsed" />
                                         <StackPanel x:Name="PreviewPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center">
                                             <Path Data="M 3,21 L 10,13 L 14,17 L 18,11 L 25,21 Z M 18,6 A 2,2 0 1 0 18.1,6"
                                                   Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.5" StrokeLineJoin="Round"
                                                   Fill="Transparent" Width="32" Height="28" HorizontalAlignment="Center" Margin="0,0,0,14" />
-                                            <TextBlock Text="Your next wallpaper goes here" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                            <TextBlock Text="Add a folder to start your library" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" HorizontalAlignment="Center" />
+                                            <TextBlock Text="Your desktop, waiting for a view" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                            <TextBlock Text="Add a folder to begin your collection" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0" HorizontalAlignment="Center" />
                                         </StackPanel>
                                     </Grid>
                                 </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Current wallpaper" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock x:Name="WallpaperNameText" Text="No wallpaper selected" FontSize="21" FontWeight="SemiBold" Margin="0,7,0,3" />
-                                    <TextBlock x:Name="WallpaperPathText" Text="Choose a folder and scan your collection." Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" />
-                                    <TextBlock x:Name="WallpaperResolutionText" Text="—" FontSize="12" Margin="0,8,0,22" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="Cycle progress" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="CycleProgressText" Grid.Column="1" Text="0 / 0 shown" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    </Grid>
-                                    <ProgressBar x:Name="CycleProgressBar" Minimum="0" Maximum="100" Value="0" Margin="0,9,0,18" />
-                                    <TextBlock Text="Next change" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" />
-                                    <TextBlock x:Name="CountdownText" Text="Waiting for the engine" FontSize="22" FontWeight="SemiBold" Margin="0,4,0,18" />
-                                    <WrapPanel>
-                                        <Button Content="Previous" Click="Previous_Click" Margin="0,0,8,8" />
-                                        <Button x:Name="PauseButton" Content="Pause" Click="Pause_Click" Margin="0,0,8,8" />
-                                        <Button Content="Next wallpaper" Style="{StaticResource AccentButtonStyle}" Click="NextWallpaper_Click" Margin="0,0,8,8" />
-                                        <Button Content="Reshuffle cycle" Click="Reshuffle_Click" Margin="0,0,8,8" />
-                                    </WrapPanel>
-                                </StackPanel>
+                                <Border Grid.Column="1" Background="{DynamicResource HeroSurfaceBrush}" CornerRadius="10" Padding="20,16,16,14">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Currently showing" FontSize="12" Foreground="{DynamicResource HeroMutedTextBrush}" />
+                                        <TextBlock x:Name="WallpaperNameText" Text="No wallpaper selected" FontSize="22" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource HeroForegroundBrush}" Margin="0,7,0,4" />
+                                        <TextBlock x:Name="WallpaperPathText" Text="Choose a folder and scan your collection."
+                                                   Foreground="{DynamicResource HeroMutedTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="WallpaperResolutionText" Text="—" FontSize="12"
+                                                   Foreground="{DynamicResource HeroMutedTextBrush}" Margin="0,8,0,22" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="Cycle progress" FontWeight="SemiBold" Foreground="{DynamicResource HeroForegroundBrush}" />
+                                            <TextBlock x:Name="CycleProgressText" Grid.Column="1" Text="0 / 0 shown"
+                                                       Foreground="{DynamicResource HeroMutedTextBrush}" />
+                                        </Grid>
+                                        <ProgressBar x:Name="CycleProgressBar" Minimum="0" Maximum="100" Value="0"
+                                                     Foreground="{DynamicResource SidebarSelectionBrush}" Background="{DynamicResource HeroTrackBrush}"
+                                                     Margin="0,9,0,18" />
+                                        <TextBlock Text="Next change" FontSize="12" Foreground="{DynamicResource HeroMutedTextBrush}" />
+                                        <TextBlock x:Name="CountdownText" Text="Waiting for the engine" FontSize="24" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource HeroForegroundBrush}" Margin="0,4,0,18" />
+                                        <WrapPanel>
+                                            <Button Content="Previous" Click="Previous_Click" Margin="0,0,7,7" Padding="11,8" />
+                                            <Button x:Name="PauseButton" Content="Pause" Click="Pause_Click" Margin="0,0,7,7" Padding="11,8" />
+                                            <Button Content="Next wallpaper" Style="{StaticResource AccentButtonStyle}"
+                                                    Background="{DynamicResource SidebarSelectionBrush}" BorderBrush="{DynamicResource SidebarSelectionBrush}"
+                                                    Foreground="{DynamicResource SidebarForegroundBrush}" Click="NextWallpaper_Click" Margin="0,0,7,7" Padding="11,8" />
+                                            <Button Content="Reshuffle" Click="Reshuffle_Click" Margin="0,0,7,7" Padding="11,8" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
                             </Grid>
                         </Border>
-                        <Grid Margin="0,16,0,0">
+                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="14" Padding="18" Margin="0,14,0,0">
+                            <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,12,0">
-                                <StackPanel><TextBlock Text="Your library" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="LibrarySummaryText" Text="0 folders · 0 images" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,0" /></StackPanel>
-                            </Border>
-                            <Border Grid.Column="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,12,0">
-                                <StackPanel><TextBlock Text="Playback order" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="PlaybackSummaryText" Text="Smart Shuffle" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,0" /></StackPanel>
-                            </Border>
-                            <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="16">
-                                <StackPanel><TextBlock Text="Display fit" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="FitSummaryText" Text="Fill" FontSize="16" FontWeight="SemiBold" Margin="0,6,0,0" /></StackPanel>
-                            </Border>
-                        </Grid>
+                                <StackPanel Grid.Column="0"><TextBlock Text="Your library" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="LibrarySummaryText" Text="0 folders · 0 images" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" /></StackPanel>
+                                <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderBrush}" Margin="18,2" />
+                                <StackPanel Grid.Column="2"><TextBlock Text="Playback order" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="PlaybackSummaryText" Text="Smart Shuffle" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" /></StackPanel>
+                                <Border Grid.Column="3" Width="1" Background="{DynamicResource BorderBrush}" Margin="18,2" />
+                                <StackPanel Grid.Column="4"><TextBlock Text="Display fit" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" /><TextBlock x:Name="FitSummaryText" Text="Fill" FontSize="16" FontWeight="SemiBold" Margin="0,5,0,0" /></StackPanel>
+                            </Grid>
+                        </Border>
                         <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,22,0,0">
                             <Grid>
@@ -181,8 +177,8 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="Indexed wallpapers" FontSize="20" FontWeight="SemiBold" />
-                                        <TextBlock Text="Mark favorites to revisit them after three regular changes; deleting a wallpaper removes the original file."
+                                        <TextBlock Text="Browse your collection" FontSize="20" FontWeight="SemiBold" />
+                                        <TextBlock Text="Favorites return after three regular changes. Removing an image also deletes its original file."
                                                    Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,4,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
@@ -210,7 +206,7 @@
                                             <Style TargetType="ListBoxItem">
                                                 <Setter Property="Padding" Value="0" />
                                                 <Setter Property="Margin" Value="0,0,0,10" />
-                                                <Setter Property="Height" Value="158" />
+                                                <Setter Property="Height" Value="170" />
                                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
                                                 <Setter Property="Background" Value="Transparent" />
@@ -232,31 +228,35 @@
                                                                 <Button Click="PreviewWallpaper_Click" Padding="0" BorderThickness="0" Background="Transparent"
                                                                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Cursor="Hand"
                                                                         AutomationProperties.Name="Open wallpaper preview">
-                                                                    <Border Background="{DynamicResource DiagramBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                                                            BorderThickness="1" CornerRadius="10" Padding="8">
+                                                                    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                                                            BorderThickness="1" CornerRadius="11" Padding="7">
                                                                         <Grid>
                                                                             <Grid.RowDefinitions>
-                                                                                <RowDefinition Height="96" />
+                                                                                <RowDefinition Height="108" />
                                                                                 <RowDefinition Height="Auto" />
                                                                                 <RowDefinition Height="Auto" />
                                                                             </Grid.RowDefinitions>
-                                                                            <Border Background="{DynamicResource SurfaceBrush}" CornerRadius="6" ClipToBounds="True">
-                                                                                <Image Source="{Binding Converter={StaticResource WallpaperThumbnailConverter}}"
-                                                                                       Stretch="UniformToFill" />
+                                                                            <Border Background="{DynamicResource DiagramBackgroundBrush}" CornerRadius="7" ClipToBounds="True">
+                                                                                <local:AsyncWallpaperImage FilePath="{Binding FilePath}"
+                                                                                                           DecodePixelWidth="{Binding ThumbnailDecodeWidth}"
+                                                                                                           Stretch="UniformToFill" />
                                                                             </Border>
-                                                                            <TextBlock Grid.Row="1" Text="{Binding FileName}" FontWeight="SemiBold"
-                                                                                       TextTrimming="CharacterEllipsis" Margin="2,7,2,0" ToolTip="{Binding FileName}" />
+                                                                            <TextBlock Grid.Row="1" Text="{Binding FileName}" FontWeight="SemiBold" FontSize="12"
+                                                                                       TextTrimming="CharacterEllipsis" Margin="2,6,2,0" ToolTip="{Binding FileName}" />
                                                                             <TextBlock Grid.Row="2" Text="{Binding Dimensions}" FontSize="11"
-                                                                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="2,2,2,0" />
+                                                                                       Foreground="{DynamicResource MutedTextBrush}" Margin="2,2,2,0" />
                                                                         </Grid>
                                                                     </Border>
                                                                 </Button>
                                                                 <Button Content="×" Click="DeleteWallpaper_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                                        Width="26" Height="26" Padding="0" Margin="0,5,5,0" ToolTip="Delete wallpaper file"
+                                                                        Width="29" Height="29" Padding="0" Margin="0,5,5,0" Background="{DynamicResource SurfaceBrush}"
+                                                                        BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="0" Foreground="{DynamicResource DangerBrush}"
+                                                                        ToolTip="Delete wallpaper file"
                                                                         AutomationProperties.Name="Delete wallpaper file" />
                                                                 <Button Content="{Binding FavoriteGlyph}" Click="ToggleWallpaperFavorite_Click"
-                                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Width="26" Height="26"
-                                                                        Padding="0" Margin="5,5,0,0" Foreground="{DynamicResource AccentBrush}"
+                                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Width="29" Height="29"
+                                                                        Padding="0" Margin="5,5,0,0" Background="{DynamicResource SurfaceBrush}"
+                                                                        BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="0" Foreground="{DynamicResource FavoriteBrush}"
                                                                         ToolTip="{Binding FavoriteTooltip}" AutomationProperties.Name="Toggle wallpaper favorite" />
                                                             </Grid>
                                                         </DataTemplate>

@@ -1,5 +1,5 @@
 #define MyAppName "SmartWallpaper"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 
 [Setup]
 AppId={{7E8DEB6D-0A16-48D7-9E73-46783A1C982D}

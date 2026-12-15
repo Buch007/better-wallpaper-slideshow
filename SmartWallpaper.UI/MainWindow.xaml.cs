@@ -5,9 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace SmartWallpaper.UI;
@@ -34,6 +32,8 @@ public partial class MainWindow : Window
     private int _wallpaperGalleryPageIndex;
     private FitMode _fitMode;
     private string? _lastPreviewPath;
+    private bool _windowActive = true;
+    private bool _initializationComplete;
 
     public MainWindow()
     {
@@ -42,23 +42,92 @@ public partial class MainWindow : Window
 
         _isLoading = true;
         ConfigureSettingChoices();
-        LoadSettingsIntoControls();
-        RefreshFolders();
-        RefreshWallpaperPreview();
-        RefreshCycleProgress();
-        var startupStatus = RunScheduledTask(query: true);
-        StartupTaskToggle.IsChecked = startupStatus.Success;
-        StartupTaskStatusText.Text = startupStatus.Success ? startupStatus.Message : "Not enabled";
-        _isLoading = false;
-
+        PreviewImage.ImageReady += PreviewImage_ImageReady;
+        PreviewImage.ImageUnavailable += PreviewImage_ImageUnavailable;
         _refreshTimer.Tick += RefreshTimer_Tick;
-        _refreshTimer.Start();
         Loaded += MainWindow_Loaded;
-        _ = RefreshDaemonStatusAsync();
+        Activated += MainWindow_Activated;
+        Deactivated += MainWindow_Deactivated;
+        StateChanged += MainWindow_StateChanged;
+        Closed += (_, _) => _refreshTimer.Stop();
     }
 
-    private async void MainWindow_Loaded(object sender, RoutedEventArgs e) =>
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        var startupTask = Task.Run(() => RunScheduledTask(query: true));
+        try
+        {
+            var initialState = await Task.Run(() =>
+            {
+                var settings = _database.GetSettings();
+                var folders = _database.GetWatchedFolders();
+                var folderImageCounts = _database.GetFolderImageCounts();
+                var wallpaper = _database.GetCurrentWallpaper();
+                var cycleProgress = _database.GetCurrentCycleProgress();
+                return (Settings: settings, Folders: folders, FolderImageCounts: folderImageCounts,
+                    Wallpaper: wallpaper, CycleProgress: cycleProgress);
+            });
+
+            LoadSettingsIntoControls(initialState.Settings);
+            SetFolderList(initialState.Folders, initialState.FolderImageCounts);
+            SetWallpaperPreview(initialState.Settings, initialState.Wallpaper);
+            SetCycleProgress(initialState.CycleProgress);
+        }
+        catch (Exception)
+        {
+            StatusText.Text = "Library data couldn't be loaded. Check access to your SmartWallpaper data and try again.";
+        }
+
+        _isLoading = false;
+        _initializationComplete = true;
+        RootLayout.IsHitTestVisible = true;
+        _refreshTimer.Interval = _windowActive ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(30);
+        _refreshTimer.Start();
         await RefreshWallpaperGalleryAsync();
+        await RefreshDaemonStatusAsync();
+
+        var startupStatus = await startupTask;
+        StartupTaskToggle.IsChecked = startupStatus.Success;
+        StartupTaskStatusText.Text = startupStatus.Success ? startupStatus.Message : "Not enabled";
+    }
+
+    private void MainWindow_Activated(object? sender, EventArgs e) => SetWindowActive(true);
+
+    private void MainWindow_Deactivated(object? sender, EventArgs e) => SetWindowActive(false);
+
+    private void MainWindow_StateChanged(object? sender, EventArgs e)
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            SetWindowActive(false);
+        }
+        else if (IsActive)
+        {
+            SetWindowActive(true);
+        }
+    }
+
+    private void SetWindowActive(bool active)
+    {
+        active &= WindowState != WindowState.Minimized;
+        if (_windowActive == active)
+        {
+            return;
+        }
+
+        _windowActive = active;
+        _refreshTimer.Interval = active ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(30);
+        _pollCountdown = 0;
+        if (active)
+        {
+            UpdateCountdown();
+            if (_initializationComplete)
+            {
+                _ = RefreshDaemonStatusAsync();
+            }
+        }
+    }
 
     private void ConfigureSettingChoices()
     {
@@ -80,9 +149,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private void LoadSettingsIntoControls()
+    private void LoadSettingsIntoControls(WallpaperAppSettings settings)
     {
-        _settings = _database.GetSettings();
+        _settings = settings;
         _intervalSeconds = _settings.IntervalSeconds;
         _lastChangedUtc = _settings.LastChangedUtc;
         PlaybackModeCombo.SelectedValue = _settings.PlaybackMode;
@@ -177,7 +246,7 @@ public partial class MainWindow : Window
             _daemonOnline = true;
             _consecutiveDaemonFailures = 0;
             EngineStatusText.Text = "Engine online";
-            EngineStatusDot.Fill = (Brush)Application.Current.Resources["AccentBrush"];
+            EngineStatusDot.Fill = (Brush)Application.Current.Resources["OnlineStatusBrush"];
             StartEngineButton.Visibility = Visibility.Collapsed;
             StatusText.Text = response.Message;
             if (response.Status is not null)
@@ -317,8 +386,13 @@ public partial class MainWindow : Window
 
     private void RefreshFolders()
     {
-        var counts = _database.GetFolderImageCounts().ToDictionary(item => item.FolderId, item => item.ImageCount);
-        var folders = _database.GetWatchedFolders()
+        SetFolderList(_database.GetWatchedFolders(), _database.GetFolderImageCounts());
+    }
+
+    private void SetFolderList(IReadOnlyList<WatchedFolder> folders, IReadOnlyList<FolderImageCount> imageCounts)
+    {
+        var counts = imageCounts.ToDictionary(item => item.FolderId, item => item.ImageCount);
+        var rows = folders
             .Select(folder => new FolderRow(
                 folder.Id,
                 folder.FolderPath,
@@ -326,31 +400,9 @@ public partial class MainWindow : Window
                 folder.Enabled,
                 counts.GetValueOrDefault(folder.Id)))
             .ToArray();
-        FolderList.ItemsSource = folders;
-        FoldersEmptyText.Visibility = folders.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        LibrarySummaryText.Text = $"{folders.Length} folder(s) · {folders.Sum(folder => folder.ImageCount):N0} images";
-    }
-
-    private void RefreshFolderCounts()
-    {
-        if (FolderList.ItemsSource is not IEnumerable<FolderRow> currentFolders)
-        {
-            return;
-        }
-
-        var existing = currentFolders.ToArray();
-        var counts = _database.GetFolderImageCounts().ToDictionary(item => item.FolderId, item => item.ImageCount);
-        var updated = existing
-            .Select(folder => folder with { ImageCount = counts.GetValueOrDefault(folder.Id) })
-            .ToArray();
-        if (existing.SequenceEqual(updated))
-        {
-            return;
-        }
-
-        FolderList.ItemsSource = updated;
-        LibrarySummaryText.Text = $"{updated.Length} folder(s) · {updated.Sum(folder => folder.ImageCount):N0} images";
-        _ = RefreshWallpaperGalleryAsync();
+        FolderList.ItemsSource = rows;
+        FoldersEmptyText.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        LibrarySummaryText.Text = $"{rows.Length} folder(s) · {rows.Sum(folder => folder.ImageCount):N0} images";
     }
 
     private async Task RefreshWallpaperGalleryAsync(int? requestedPageIndex = null)
@@ -429,14 +481,16 @@ public partial class MainWindow : Window
 
     private void RefreshWallpaperPreview()
     {
-        _settings = _database.GetSettings();
-        _intervalSeconds = _settings.IntervalSeconds;
-        _lastChangedUtc = _settings.LastChangedUtc;
-        var wallpaper = _database.GetCurrentWallpaper();
-        var displayPath = _settings.CurrentWallpaperPath;
-        var previewPath = !string.IsNullOrWhiteSpace(displayPath) && File.Exists(displayPath)
-            ? displayPath
-            : wallpaper?.FilePath;
+        SetWallpaperPreview(_database.GetSettings(), _database.GetCurrentWallpaper());
+    }
+
+    private void SetWallpaperPreview(WallpaperAppSettings settings, WallpaperItem? wallpaper)
+    {
+        _settings = settings;
+        _intervalSeconds = settings.IntervalSeconds;
+        _lastChangedUtc = settings.LastChangedUtc;
+        var displayPath = settings.CurrentWallpaperPath;
+        var previewPath = !string.IsNullOrWhiteSpace(displayPath) ? displayPath : wallpaper?.FilePath;
 
         WallpaperNameText.Text = wallpaper?.FileName ??
                                  (!string.IsNullOrWhiteSpace(previewPath) ? Path.GetFileName(previewPath) : "No wallpaper selected");
@@ -449,45 +503,49 @@ public partial class MainWindow : Window
         }
 
         _lastPreviewPath = previewPath;
-        PreviewImage.Source = null;
-        if (string.IsNullOrWhiteSpace(previewPath) || !File.Exists(previewPath))
+        PreviewImage.Visibility = Visibility.Collapsed;
+        PreviewPlaceholder.Visibility = Visibility.Visible;
+        if (string.IsNullOrWhiteSpace(previewPath))
         {
-            PreviewImage.Visibility = Visibility.Collapsed;
-            PreviewPlaceholder.Visibility = Visibility.Visible;
+            PreviewImage.FilePath = null;
             return;
         }
 
-        try
-        {
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = 1000;
-            image.UriSource = new Uri(Path.GetFullPath(previewPath));
-            image.EndInit();
-            image.Freeze();
-            PreviewImage.Source = image;
-            PreviewImage.Visibility = Visibility.Visible;
-            PreviewPlaceholder.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-        {
-            PreviewImage.Visibility = Visibility.Collapsed;
-            PreviewPlaceholder.Visibility = Visibility.Visible;
-        }
+        PreviewImage.DecodePixelWidth = 1000;
+        PreviewImage.FilePath = previewPath;
+    }
+
+    private void PreviewImage_ImageReady(object? sender, EventArgs e)
+    {
+        PreviewImage.Visibility = Visibility.Visible;
+        PreviewPlaceholder.Visibility = Visibility.Collapsed;
+    }
+
+    private void PreviewImage_ImageUnavailable(object? sender, EventArgs e)
+    {
+        PreviewImage.Visibility = Visibility.Collapsed;
+        PreviewPlaceholder.Visibility = Visibility.Visible;
     }
 
     private void RefreshCycleProgress()
     {
-        var progress = _database.GetCurrentCycleProgress();
+        SetCycleProgress(_database.GetCurrentCycleProgress());
+    }
+
+    private void SetCycleProgress(WallpaperCycleProgress progress)
+    {
         CycleProgressText.Text = $"{progress.Shown:N0} / {progress.Total:N0} shown";
         CycleProgressBar.Value = progress.Total == 0 ? 0 : progress.Shown * 100d / progress.Total;
     }
 
     private async void RefreshTimer_Tick(object? sender, EventArgs e)
     {
-        UpdateCountdown();
-        if (++_pollCountdown >= 5)
+        if (_windowActive)
+        {
+            UpdateCountdown();
+        }
+
+        if (++_pollCountdown >= (_windowActive ? 5 : 1))
         {
             _pollCountdown = 0;
             await RefreshDaemonStatusAsync();
@@ -559,21 +617,57 @@ public partial class MainWindow : Window
 
     private void ApplyDaemonStatus(DaemonStatus status)
     {
+        var wasOffline = !_daemonOnline;
+        var pausedChanged = _paused != status.Paused;
+        var wallpaperChanged = !string.Equals(
+            _settings.CurrentWallpaperPath,
+            status.CurrentWallpaperPath,
+            StringComparison.OrdinalIgnoreCase);
+        var lastChangedChanged = _lastChangedUtc != status.LastChangedUtc;
+        var intervalChanged = _intervalSeconds != status.IntervalSeconds;
+
         _daemonOnline = true;
         _consecutiveDaemonFailures = 0;
         _paused = status.Paused;
         _lastChangedUtc = status.LastChangedUtc;
         _intervalSeconds = status.IntervalSeconds;
-        EngineStatusText.Text = "Engine online";
-        EngineStatusDot.Fill = (Brush)Application.Current.Resources["AccentBrush"];
-        StartEngineButton.Visibility = Visibility.Collapsed;
-        PauseButton.Content = _paused ? "Resume" : "Pause";
-        PlaybackSummaryText.Text = status.PlaybackMode == nameof(PlaybackMode.Sequential) ? "Sequential" : "Smart Shuffle";
-        FitSummaryText.Text = status.FitMode;
-        RefreshWallpaperPreview();
-        RefreshCycleProgress();
-        RefreshFolderCounts();
-        UpdateCountdown();
+        if (wasOffline)
+        {
+            EngineStatusText.Text = "Engine online";
+            EngineStatusDot.Fill = (Brush)Application.Current.Resources["OnlineStatusBrush"];
+            StartEngineButton.Visibility = Visibility.Collapsed;
+        }
+
+        if (pausedChanged)
+        {
+            PauseButton.Content = _paused ? "Resume" : "Pause";
+        }
+
+        var playbackSummary = status.PlaybackMode == nameof(PlaybackMode.Sequential) ? "Sequential" : "Smart Shuffle";
+        if (!string.Equals(PlaybackSummaryText.Text, playbackSummary, StringComparison.Ordinal))
+        {
+            PlaybackSummaryText.Text = playbackSummary;
+        }
+
+        if (!string.Equals(FitSummaryText.Text, status.FitMode, StringComparison.Ordinal))
+        {
+            FitSummaryText.Text = status.FitMode;
+        }
+
+        if (wallpaperChanged)
+        {
+            RefreshWallpaperPreview();
+        }
+
+        if (wallpaperChanged || lastChangedChanged)
+        {
+            RefreshCycleProgress();
+        }
+
+        if (wasOffline || pausedChanged || lastChangedChanged || intervalChanged)
+        {
+            UpdateCountdown();
+        }
     }
 
     private void SetDaemonOffline()
@@ -1085,108 +1179,7 @@ internal sealed record FolderRow(int Id, string FolderPath, bool IncludeSubfolde
 internal sealed record WallpaperGalleryRow(int Id, string FilePath, string FileName, int Width, int Height, bool IsFavorite)
 {
     public string Dimensions => $"{Width:N0} × {Height:N0} px";
+    public int ThumbnailDecodeWidth => Math.Clamp((int)Math.Ceiling(320d * Width / Math.Max(1, Height)), 1, 240);
     public string FavoriteGlyph => IsFavorite ? "★" : "☆";
     public string FavoriteTooltip => IsFavorite ? "Remove from favorites" : "Add to favorites";
-}
-
-public sealed class WallpaperThumbnailConverter : IValueConverter
-{
-    private const int MaximumCachedThumbnails = 64;
-    private const long MaximumCacheBytes = 8 * 1024 * 1024;
-    private static readonly object CacheLock = new();
-    private static readonly Dictionary<string, LinkedListNode<ThumbnailCacheEntry>> Cache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly LinkedList<ThumbnailCacheEntry> LeastRecentlyUsed = new();
-    private static long _cacheSizeBytes;
-
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-    {
-        if (value is not WallpaperGalleryRow wallpaper)
-        {
-            return DependencyProperty.UnsetValue;
-        }
-
-        try
-        {
-            var file = new FileInfo(wallpaper.FilePath);
-            if (!file.Exists)
-            {
-                return DependencyProperty.UnsetValue;
-            }
-
-            var cacheKey = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
-            if (TryGetCachedThumbnail(cacheKey, out var cachedThumbnail))
-            {
-                return cachedThumbnail;
-            }
-
-            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            var aspectRatio = wallpaper.Width / (double)Math.Max(1, wallpaper.Height);
-            image.DecodePixelWidth = Math.Clamp((int)Math.Ceiling(320 * aspectRatio), 1, 240);
-            image.StreamSource = stream;
-            image.EndInit();
-            image.Freeze();
-            CacheThumbnail(cacheKey, image, Math.Max(1L, (long)image.PixelWidth * image.PixelHeight * 4));
-            return image;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or InvalidOperationException or FormatException)
-        {
-            return DependencyProperty.UnsetValue;
-        }
-    }
-
-    private static bool TryGetCachedThumbnail(string cacheKey, out BitmapSource thumbnail)
-    {
-        lock (CacheLock)
-        {
-            if (Cache.TryGetValue(cacheKey, out var node))
-            {
-                LeastRecentlyUsed.Remove(node);
-                LeastRecentlyUsed.AddFirst(node);
-                thumbnail = node.Value.Image;
-                return true;
-            }
-        }
-
-        thumbnail = null!;
-        return false;
-    }
-
-    private static void CacheThumbnail(string cacheKey, BitmapSource image, long imageSizeBytes)
-    {
-        if (imageSizeBytes > MaximumCacheBytes)
-        {
-            return;
-        }
-
-        lock (CacheLock)
-        {
-            if (Cache.TryGetValue(cacheKey, out var existing))
-            {
-                LeastRecentlyUsed.Remove(existing);
-                LeastRecentlyUsed.AddFirst(existing);
-                return;
-            }
-
-            var entry = new ThumbnailCacheEntry(cacheKey, image, imageSizeBytes);
-            var node = LeastRecentlyUsed.AddFirst(entry);
-            Cache.Add(cacheKey, node);
-            _cacheSizeBytes += imageSizeBytes;
-
-            while (_cacheSizeBytes > MaximumCacheBytes || Cache.Count > MaximumCachedThumbnails)
-            {
-                var leastRecent = LeastRecentlyUsed.Last!;
-                LeastRecentlyUsed.RemoveLast();
-                Cache.Remove(leastRecent.Value.Key);
-                _cacheSizeBytes -= leastRecent.Value.SizeBytes;
-            }
-        }
-    }
-
-    private sealed record ThumbnailCacheEntry(string Key, BitmapSource Image, long SizeBytes);
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
 }
