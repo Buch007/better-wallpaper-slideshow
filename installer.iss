@@ -9,6 +9,7 @@ AppPublisher=SmartWallpaper
 DefaultDirName={localappdata}\Programs\SmartWallpaper
 DisableDirPage=no
 UsePreviousAppDir=yes
+Uninstallable=yes
 DefaultGroupName=SmartWallpaper
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -28,8 +29,23 @@ Source: "dist\apps\*"; DestDir: "{app}"; Flags: ignoreversion; Excludes: "*.pdb"
 
 [Icons]
 Name: "{autoprograms}\SmartWallpaper"; Filename: "{app}\SmartWallpaper.UI.exe"; IconFilename: "{app}\SmartWallpaper.UI.exe"
+Name: "{autoprograms}\Uninstall SmartWallpaper"; Filename: "{uninstallexe}"
 
 [Code]
+procedure InitializeWizard;
+var
+  AuthorLabel: TNewStaticText;
+begin
+  AuthorLabel := TNewStaticText.Create(WizardForm);
+  AuthorLabel.Parent := WizardForm.WelcomePage;
+  AuthorLabel.Caption := 'Author: Buch';
+  AuthorLabel.Font.Size := 8;
+  AuthorLabel.Left := WizardForm.WelcomeLabel2.Left;
+  AuthorLabel.Top := WizardForm.WelcomeLabel2.Top + WizardForm.WelcomeLabel2.Height + ScaleY(8);
+  AuthorLabel.Width := WizardForm.WelcomeLabel2.Width;
+  AuthorLabel.Height := ScaleY(16);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
