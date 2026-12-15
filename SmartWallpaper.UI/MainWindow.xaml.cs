@@ -374,7 +374,8 @@ public partial class MainWindow : Window
                         wallpaper.FilePath,
                         wallpaper.FileName,
                         wallpaper.Width,
-                        wallpaper.Height))
+                        wallpaper.Height,
+                        wallpaper.IsFavorite))
                     .ToArray();
 
                 return (totalCount, currentPage, pageCount, wallpapers);
@@ -1000,6 +1001,35 @@ public partial class MainWindow : Window
         previewWindow.ShowDialog();
     }
 
+    private async void ToggleWallpaperFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: WallpaperGalleryRow wallpaper } button)
+        {
+            return;
+        }
+
+        button.IsEnabled = false;
+        var isFavorite = !wallpaper.IsFavorite;
+        try
+        {
+            var updated = await Task.Run(() => _database.SetWallpaperFavorite(wallpaper.Id, isFavorite));
+            await RefreshWallpaperGalleryAsync(_wallpaperGalleryPageIndex);
+            StatusText.Text = updated
+                ? isFavorite
+                    ? $"Added {wallpaper.FileName} to favorites. Favorites may repeat after three regular changes."
+                    : $"Removed {wallpaper.FileName} from favorites."
+                : "That wallpaper is no longer available in the library.";
+        }
+        catch (Exception)
+        {
+            StatusText.Text = "The wallpaper favorite couldn't be updated. Try again.";
+        }
+        finally
+        {
+            button.IsEnabled = true;
+        }
+    }
+
     private async void DeleteWallpaper_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: WallpaperGalleryRow wallpaper } button)
@@ -1052,9 +1082,11 @@ internal sealed record SettingChoice<T>(string Label, T Value);
 
 internal sealed record FolderRow(int Id, string FolderPath, bool IncludeSubfolders, bool Enabled, int ImageCount);
 
-internal sealed record WallpaperGalleryRow(int Id, string FilePath, string FileName, int Width, int Height)
+internal sealed record WallpaperGalleryRow(int Id, string FilePath, string FileName, int Width, int Height, bool IsFavorite)
 {
     public string Dimensions => $"{Width:N0} × {Height:N0} px";
+    public string FavoriteGlyph => IsFavorite ? "★" : "☆";
+    public string FavoriteTooltip => IsFavorite ? "Remove from favorites" : "Add to favorites";
 }
 
 public sealed class WallpaperThumbnailConverter : IValueConverter

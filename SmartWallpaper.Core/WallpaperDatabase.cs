@@ -5,6 +5,7 @@ namespace SmartWallpaper.Core;
 
 public sealed class WallpaperDatabase
 {
+    private const int FavoriteRepeatInterval = 3;
     private readonly string _databasePath;
 
     public WallpaperDatabase(string? databasePath = null)
@@ -123,7 +124,7 @@ public sealed class WallpaperDatabase
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, FolderId, FilePath, FileName, Width, Height, AspectRatio, FileHash,
-                   CycleNumber, ShuffleOrder, Shown, Missing
+                   CycleNumber, ShuffleOrder, Shown, Missing, IsFavorite
             FROM Wallpapers
             WHERE FilePath = @path COLLATE NOCASE;
             """;
@@ -198,7 +199,7 @@ public sealed class WallpaperDatabase
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT Id, FolderId, FilePath, FileName, Width, Height, AspectRatio, FileHash,
-                   CycleNumber, ShuffleOrder, Shown, Missing
+                   CycleNumber, ShuffleOrder, Shown, Missing, IsFavorite
             FROM Wallpapers
             ORDER BY FilePath COLLATE NOCASE;
             """;
@@ -231,7 +232,7 @@ public sealed class WallpaperDatabase
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT Id, FilePath, FileName, Width, Height
+            SELECT Id, FilePath, FileName, Width, Height, IsFavorite
             FROM Wallpapers
             WHERE Missing = 0
             ORDER BY FilePath COLLATE NOCASE
@@ -248,7 +249,8 @@ public sealed class WallpaperDatabase
                 reader.GetString(1),
                 reader.GetString(2),
                 reader.GetInt32(3),
-                reader.GetInt32(4)));
+                reader.GetInt32(4),
+                reader.GetBoolean(5)));
         }
 
         return wallpapers;
@@ -259,6 +261,16 @@ public sealed class WallpaperDatabase
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM Wallpapers WHERE Id = @id;";
+        command.Parameters.AddWithValue("@id", wallpaperId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public bool SetWallpaperFavorite(int wallpaperId, bool isFavorite)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE Wallpapers SET IsFavorite = @isFavorite WHERE Id = @id AND Missing = 0;";
+        command.Parameters.AddWithValue("@isFavorite", isFavorite);
         command.Parameters.AddWithValue("@id", wallpaperId);
         return command.ExecuteNonQuery() > 0;
     }
@@ -305,7 +317,7 @@ public sealed class WallpaperDatabase
         command.ExecuteNonQuery();
     }
 
-    public WallpaperItem? GetNextWallpaper()
+    public WallpaperItem? GetNextWallpaper(bool advanceFavoriteSchedule = true)
     {
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -314,29 +326,53 @@ public sealed class WallpaperDatabase
 
         while (true)
         {
-            WallpaperItem? selected = null;
             var candidate = GetNextUnshownWallpaper(connection, transaction, cycleNumber, settings);
             if (candidate is not null)
             {
-                if (File.Exists(candidate.FilePath))
-                {
-                    selected = candidate;
-                }
-                else
+                if (!File.Exists(candidate.FilePath))
                 {
                     MarkMissing(connection, transaction, candidate.Id);
                     continue;
                 }
             }
 
+            var selected = candidate;
+            var isFavoriteRepeat = false;
+            if (advanceFavoriteSchedule && candidate is not null && ReadFavoriteRepeatCount(connection, transaction) >= FavoriteRepeatInterval)
+            {
+                var currentPath = ReadCurrentWallpaperSourcePath(connection, transaction, settings);
+                var favorite = GetFavoriteWallpaperForRepeat(connection, transaction, cycleNumber, settings, currentPath);
+                if (favorite is not null && favorite.Id != candidate.Id)
+                {
+                    if (!File.Exists(favorite.FilePath))
+                    {
+                        MarkMissing(connection, transaction, favorite.Id);
+                        continue;
+                    }
+
+                    selected = favorite;
+                    isFavoriteRepeat = true;
+                }
+            }
+
             if (selected is not null)
             {
-                using var markShown = connection.CreateCommand();
-                markShown.Transaction = transaction;
-                markShown.CommandText = "UPDATE Wallpapers SET Shown = 1 WHERE Id = @id AND Missing = 0;";
-                markShown.Parameters.AddWithValue("@id", selected.Id);
-                markShown.ExecuteNonQuery();
+                if (!isFavoriteRepeat)
+                {
+                    using var markShown = connection.CreateCommand();
+                    markShown.Transaction = transaction;
+                    markShown.CommandText = "UPDATE Wallpapers SET Shown = 1 WHERE Id = @id AND Missing = 0;";
+                    markShown.Parameters.AddWithValue("@id", selected.Id);
+                    markShown.ExecuteNonQuery();
+                }
 
+                if (advanceFavoriteSchedule)
+                {
+                    var repeatCount = isFavoriteRepeat
+                        ? 0
+                        : Math.Min(ReadFavoriteRepeatCount(connection, transaction) + 1, FavoriteRepeatInterval);
+                    SetAppState(connection, transaction, "WallpaperChangesSinceFavoriteRepeat", repeatCount.ToString(CultureInfo.InvariantCulture));
+                }
                 SetAppState(connection, transaction, "CurrentWallpaperPath", selected.FilePath);
                 SetAppState(connection, transaction, "LastChangedUtc", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 transaction.Commit();
@@ -402,7 +438,7 @@ public sealed class WallpaperDatabase
         {
             command.CommandText = """
                 SELECT Id, FolderId, FilePath, FileName, Width, Height, AspectRatio, FileHash,
-                       CycleNumber, ShuffleOrder, Shown, Missing
+                       CycleNumber, ShuffleOrder, Shown, Missing, IsFavorite
                 FROM Wallpapers
                 WHERE FilePath = @path COLLATE NOCASE;
                 """;
@@ -426,7 +462,7 @@ public sealed class WallpaperDatabase
         using var previous = connection.CreateCommand();
         previous.CommandText = $"""
             SELECT w.Id, w.FolderId, w.FilePath, w.FileName, w.Width, w.Height, w.AspectRatio, w.FileHash,
-                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing
+                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing, w.IsFavorite
             FROM Wallpapers w
             INNER JOIN WatchedFolders f ON f.Id = w.FolderId AND f.Enabled = 1
             WHERE w.CycleNumber = @cycleNumber AND w.Missing = 0
@@ -468,7 +504,7 @@ public sealed class WallpaperDatabase
         using var wrap = connection.CreateCommand();
         wrap.CommandText = $"""
             SELECT w.Id, w.FolderId, w.FilePath, w.FileName, w.Width, w.Height, w.AspectRatio, w.FileHash,
-                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing
+                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing, w.IsFavorite
             FROM Wallpapers w
             INNER JOIN WatchedFolders f ON f.Id = w.FolderId AND f.Enabled = 1
             WHERE w.CycleNumber = @cycleNumber AND w.Missing = 0
@@ -570,7 +606,8 @@ public sealed class WallpaperDatabase
                     CycleNumber INTEGER NOT NULL DEFAULT 1,
                     ShuffleOrder INTEGER NOT NULL,
                     Shown INTEGER NOT NULL DEFAULT 0,
-                    Missing INTEGER NOT NULL DEFAULT 0
+                    Missing INTEGER NOT NULL DEFAULT 0,
+                    IsFavorite INTEGER NOT NULL DEFAULT 0
                 );
 
                 CREATE INDEX IF NOT EXISTS IX_Wallpapers_CycleShownMissing
@@ -597,7 +634,8 @@ public sealed class WallpaperDatabase
             ["MultiMonitorMode"] = defaults.MultiMonitorMode.ToString(),
             ["OrientationFilter"] = defaults.OrientationFilter.ToString(),
             ["PauseOnFullscreen"] = defaults.PauseOnFullscreen.ToString(CultureInfo.InvariantCulture),
-            ["CurrentCycleNumber"] = defaults.CurrentCycleNumber.ToString(CultureInfo.InvariantCulture)
+            ["CurrentCycleNumber"] = defaults.CurrentCycleNumber.ToString(CultureInfo.InvariantCulture),
+            ["WallpaperChangesSinceFavoriteRepeat"] = "0"
         };
 
         using var transaction = connection.BeginTransaction();
@@ -618,6 +656,7 @@ public sealed class WallpaperDatabase
     {
         using var transaction = connection.BeginTransaction(deferred: false);
         var hasFileHash = false;
+        var hasIsFavorite = false;
         using (var columns = connection.CreateCommand())
         {
             columns.Transaction = transaction;
@@ -628,7 +667,11 @@ public sealed class WallpaperDatabase
                 if (string.Equals(reader.GetString(1), "FileHash", StringComparison.OrdinalIgnoreCase))
                 {
                     hasFileHash = true;
-                    break;
+                }
+
+                if (string.Equals(reader.GetString(1), "IsFavorite", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasIsFavorite = true;
                 }
             }
         }
@@ -639,6 +682,14 @@ public sealed class WallpaperDatabase
             addFileHash.Transaction = transaction;
             addFileHash.CommandText = "ALTER TABLE Wallpapers ADD COLUMN FileHash TEXT;";
             addFileHash.ExecuteNonQuery();
+        }
+
+        if (!hasIsFavorite)
+        {
+            using var addFavorite = connection.CreateCommand();
+            addFavorite.Transaction = transaction;
+            addFavorite.CommandText = "ALTER TABLE Wallpapers ADD COLUMN IsFavorite INTEGER NOT NULL DEFAULT 0;";
+            addFavorite.ExecuteNonQuery();
         }
 
         transaction.Commit();
@@ -713,6 +764,59 @@ public sealed class WallpaperDatabase
         return Convert.ToInt64(command.ExecuteScalar() ?? 1L, CultureInfo.InvariantCulture);
     }
 
+    private static int ReadFavoriteRepeatCount(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT Value FROM AppState WHERE Key = 'WallpaperChangesSinceFavoriteRepeat';";
+        var value = command.ExecuteScalar() as string;
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
+            ? Math.Clamp(count, 0, FavoriteRepeatInterval)
+            : 0;
+    }
+
+    private static string? ReadCurrentWallpaperSourcePath(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        WallpaperAppSettings settings)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT Value FROM AppState WHERE Key = 'CurrentWallpaperSourcePath';";
+        var sourcePath = command.ExecuteScalar() as string;
+        return string.IsNullOrWhiteSpace(sourcePath) ? settings.CurrentWallpaperPath : sourcePath;
+    }
+
+    private static WallpaperItem? GetFavoriteWallpaperForRepeat(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        long cycleNumber,
+        WallpaperAppSettings settings,
+        string? currentPath)
+    {
+        var orderBy = settings.PlaybackMode == PlaybackMode.Sequential
+            ? "w.FilePath COLLATE NOCASE, w.Id"
+            : "w.ShuffleOrder, w.FilePath COLLATE NOCASE, w.Id";
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT w.Id, w.FolderId, w.FilePath, w.FileName, w.Width, w.Height, w.AspectRatio, w.FileHash,
+                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing, w.IsFavorite
+            FROM Wallpapers w
+            INNER JOIN WatchedFolders f ON f.Id = w.FolderId AND f.Enabled = 1
+            WHERE w.CycleNumber = @cycleNumber AND w.IsFavorite = 1 AND w.Missing = 0
+              AND (@currentPath IS NULL OR w.FilePath COLLATE NOCASE <> @currentPath)
+              AND (@orientation = 0 OR (@orientation = 1 AND w.Width >= w.Height) OR (@orientation = 2 AND w.Height > w.Width))
+            ORDER BY {orderBy}
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("@cycleNumber", cycleNumber);
+        command.Parameters.AddWithValue("@currentPath", (object?)currentPath ?? DBNull.Value);
+        command.Parameters.AddWithValue("@orientation", (int)settings.OrientationFilter);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadWallpaper(reader) : null;
+    }
+
     private static WallpaperItem? GetNextUnshownWallpaper(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -726,7 +830,7 @@ public sealed class WallpaperDatabase
         command.Transaction = transaction;
         command.CommandText = $"""
             SELECT w.Id, w.FolderId, w.FilePath, w.FileName, w.Width, w.Height, w.AspectRatio, w.FileHash,
-                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing
+                   w.CycleNumber, w.ShuffleOrder, w.Shown, w.Missing, w.IsFavorite
             FROM Wallpapers w
             INNER JOIN WatchedFolders f ON f.Id = w.FolderId AND f.Enabled = 1
             WHERE w.CycleNumber = @cycleNumber AND w.Shown = 0 AND w.Missing = 0
@@ -824,5 +928,6 @@ public sealed class WallpaperDatabase
         reader.GetInt64(8),
         reader.GetInt32(9),
         reader.GetBoolean(10),
-        reader.GetBoolean(11));
+        reader.GetBoolean(11),
+        reader.GetBoolean(12));
 }

@@ -15,6 +15,7 @@ The installer and apps are self-contained `win-x64` executables, so a separate .
 ## What it does
 
 - Maintains a local index of supported image files and selects the next wallpaper without repeating eligible images until the current cycle is complete.
+- Lets you favorite images in the wallpaper gallery; an eligible favorite can repeat after three regular wallpaper changes without resetting cycle progress.
 - Uses native Windows wallpaper controls for Fill, Fit, Stretch, Tile, Center, and Span modes, with same or different wallpapers across monitors.
 - Watches enabled folders for new, changed, renamed, and deleted images, so routine library changes do not require a full rescan.
 - Provides a tray engine and a settings window for playback controls, scan status, previews, and display options.
@@ -31,7 +32,7 @@ SmartWallpaper indexes `.jpg`, `.jpeg`, `.jpe`, `.jfif`, `.png`, `.webp`, `.bmp`
 ## What to expect
 
 - **Automatic rotation:** The default interval is five minutes. Choose seconds, minutes, hours, or days in the settings window. The countdown resumes after a normal restart when the saved wallpaper is still active.
-- **No-repeat shuffle:** Smart Shuffle randomizes the order for a cycle and does not repeat an eligible image until the current cycle is complete. Sequential mode follows alphabetical file-path order. Reshuffle Cycle changes the remaining shuffle order.
+- **No-repeat shuffle:** Smart Shuffle randomizes the order for a cycle and does not repeat regular images until the current cycle is complete. Favorites can repeat after three regular changes. Sequential mode follows alphabetical file-path order. Reshuffle Cycle changes the remaining shuffle order.
 - **Cycle progress:** The dashboard shows how many eligible images have been shown in the current cycle. Disabled folders, missing files, and images excluded by the orientation filter do not count toward that progress.
 - **Pause controls:** Pause/Resume stops timer-driven changes. The optional fullscreen pause uses Windows notification-state detection to pause while Windows reports a fullscreen game, busy app, or presentation.
 - **Displays and fit:** Choose one wallpaper for all monitors or different wallpapers per monitor, and select Fill, Fit, Stretch, Tile, Center, or Span. Windows controls how each fit mode is rendered.
@@ -51,6 +52,12 @@ Install the .NET 8 SDK, open a PowerShell prompt in the source directory, then r
 
 ```powershell
 dotnet build SmartWallpaper.sln
+```
+
+Run the Core integration tests with:
+
+```powershell
+dotnet test SmartWallpaper.sln
 ```
 
 To publish the self-contained apps and compile the installer, run:

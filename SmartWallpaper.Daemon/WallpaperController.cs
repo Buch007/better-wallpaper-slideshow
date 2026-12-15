@@ -51,7 +51,7 @@ public sealed class WallpaperController(WallpaperDatabase database)
         {
             for (var index = 0; index < monitorIds.Count; index++)
             {
-                var item = database.GetNextWallpaper();
+                var item = database.GetNextWallpaper(advanceFavoriteSchedule: index == 0);
                 if (item is null)
                 {
                     break;
@@ -137,7 +137,7 @@ public sealed class WallpaperController(WallpaperDatabase database)
             SignalChanged();
             return previousState.Wallpaper ?? database.GetWallpapers().FirstOrDefault(item =>
                 string.Equals(item.FilePath, displayPaths[0].FilePath, StringComparison.OrdinalIgnoreCase)) ??
-                new WallpaperItem(0, 0, displayPaths[0].FilePath, Path.GetFileName(displayPaths[0].FilePath), 0, 0, 0, null, 0, 0, true, false);
+                new WallpaperItem(0, 0, displayPaths[0].FilePath, Path.GetFileName(displayPaths[0].FilePath), 0, 0, 0, null, 0, 0, true, false, false);
         }
 
         if (previous is null)

@@ -47,9 +47,10 @@ public sealed record WallpaperItem(
     long CycleNumber,
     int ShuffleOrder,
     bool Shown,
-    bool Missing);
+    bool Missing,
+    bool IsFavorite);
 
-public sealed record WallpaperGalleryItem(int Id, string FilePath, string FileName, int Width, int Height);
+public sealed record WallpaperGalleryItem(int Id, string FilePath, string FileName, int Width, int Height, bool IsFavorite);
 
 public sealed record WallpaperAppSettings(
     string? CurrentWallpaperPath,

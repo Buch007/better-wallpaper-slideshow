@@ -182,7 +182,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="Indexed wallpapers" FontSize="20" FontWeight="SemiBold" />
-                                        <TextBlock Text="Click a tile to preview it. Deleting a wallpaper removes the original file from its folder."
+                                        <TextBlock Text="Mark favorites to revisit them after three regular changes; deleting a wallpaper removes the original file."
                                                    Foreground="{DynamicResource SecondaryTextBrush}" FontSize="12" Margin="0,4,0,0" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
@@ -254,6 +254,10 @@
                                                                 <Button Content="×" Click="DeleteWallpaper_Click" HorizontalAlignment="Right" VerticalAlignment="Top"
                                                                         Width="26" Height="26" Padding="0" Margin="0,5,5,0" ToolTip="Delete wallpaper file"
                                                                         AutomationProperties.Name="Delete wallpaper file" />
+                                                                <Button Content="{Binding FavoriteGlyph}" Click="ToggleWallpaperFavorite_Click"
+                                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Width="26" Height="26"
+                                                                        Padding="0" Margin="5,5,0,0" Foreground="{DynamicResource AccentBrush}"
+                                                                        ToolTip="{Binding FavoriteTooltip}" AutomationProperties.Name="Toggle wallpaper favorite" />
                                                             </Grid>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
