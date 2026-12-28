@@ -103,12 +103,25 @@ namespace BetterWallpaper
         public List<string> Unavailable = new List<string>();
         public List<string> Problems = new List<string>();
 
+        // Folders the user switched off, and folders whose subfolders are switched off.
+        public List<string> SwitchedOff = new List<string>();
+        public List<string> SubfoldersOff = new List<string>();
+
+        // Images here cannot be shown right now, but their progress is kept.
         public bool IsUnavailable(string path)
         {
-            return Unavailable.Any(delegate(string dir)
-            {
-                return path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
-            });
+            return Unavailable.Any(delegate(string dir) { return Inside(path, dir); }) || IsSwitchedOff(path);
+        }
+
+        public bool IsSwitchedOff(string path)
+        {
+            return SwitchedOff.Any(delegate(string dir) { return Inside(path, dir); })
+                || SubfoldersOff.Any(delegate(string dir) { return Inside(path, dir) && path.IndexOf('\\', dir.TrimEnd('\\').Length + 1) >= 0; });
+        }
+
+        private static bool Inside(string path, string dir)
+        {
+            return path.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
         }
     }
 

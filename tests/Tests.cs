@@ -459,6 +459,11 @@ internal static class Tests
             Check(r.IsUnavailable(Path.Combine(missing, @"x\y.jpg")), "inside missing folder");
             Check(!r.IsUnavailable(missing + "2\\y.jpg"), "similar name");
             Check(!r.IsUnavailable(Path.Combine(d, "gone.jpg")), "available folder");
+            r.SwitchedOff.Add(Path.Combine(d, "off") + "\\");
+            r.SubfoldersOff.Add(d);
+            Check(r.IsUnavailable(Path.Combine(d, @"off\a.jpg")) && r.IsSwitchedOff(Path.Combine(d, @"off\a.jpg")), "switched off folder");
+            Check(r.IsUnavailable(Path.Combine(d, @"sub\c.bmp")), "subfolders switched off");
+            Check(!r.IsUnavailable(Path.Combine(d, "gone.jpg")), "folder itself still used");
         }
         finally { Directory.Delete(d, true); }
     }

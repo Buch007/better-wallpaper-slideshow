@@ -393,6 +393,13 @@ namespace BetterWallpaper
                         return new ScanRoot { Path = Environment.ExpandEnvironmentVariables(f.path), Recursive = f.includeSubfolders };
                     }).ToList();
                 var scan = LibraryScanner.Scan(roots);
+                foreach (var f in _config.folders)
+                {
+                    string dir = Environment.ExpandEnvironmentVariables(f.path ?? "").Trim();
+                    if (dir.Length == 0) continue;
+                    if (!f.enabled) scan.SwitchedOff.Add(dir);
+                    else if (!f.includeSubfolders) scan.SubfoldersOff.Add(dir);
+                }
                 string before = _json.Serialize(_index.Entries);
                 _index.Build(scan.Files);
                 if (_json.Serialize(_index.Entries) != before) TrySave(_indexPath, _index.Entries);
@@ -436,7 +443,10 @@ namespace BetterWallpaper
             {
                 if (retryFailed) _state.failed.Clear();
                 ScanLibrary();
-                needImage = string.IsNullOrEmpty(_state.currentWallpaperPath) && _index.Images.Count > 0;
+                // Also move on when the folder of the image on screen was just switched off.
+                string current = _state.currentWallpaperPath;
+                needImage = _index.Images.Count > 0
+                    && (string.IsNullOrEmpty(current) || (_index.Resolve(current) == null && _scan.IsSwitchedOff(current)));
                 SaveState();
             }
             if (needImage) NextWallpaper();

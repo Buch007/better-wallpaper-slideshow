@@ -22,6 +22,7 @@ function Wait-For([scriptblock]$until, [int]$ms = 5000) {
 function Push($control) { $control.GetType().GetMethod("OnClick", $flags).Invoke($control, @([EventArgs]::Empty)) | Out-Null }
 function Show-View([string]$name) { $script:type.GetMethod("ShowView", $flags).Invoke($script:form, @($name)) | Out-Null }
 function Get-Status { (Get-Part "_status") }
+function Read-State { [IO.File]::ReadAllText("$work\data\cycle-state.json") | ConvertFrom-Json }
 function Read-Config { [IO.File]::ReadAllText("$work\data\config.json") | ConvertFrom-Json }
 
 $proc = $null
@@ -113,12 +114,19 @@ try {
     Push (Get-Part "_battery")
     $c = Read-Config
     Test-That "boost, fit and battery saved" ($c.favoriteBoostMultiplier -eq 4 -and $c.fitMode -eq "fit" -and $c.pauseOnBattery -eq $true)
+    1..6 | ForEach-Object { Push (Get-Part "_next") }
+    Wait-For { -not (Get-Part "_link").Busy } | Out-Null; Wait-For { $false } 400 | Out-Null
+    $shownBefore = @((Read-State).shownPaths)
     $switch = @((Get-Part "_folders").Controls | Where-Object { $_.Tag -eq "switch" })[0]
     Push $switch
     Test-That "folder off" (Wait-For { (Get-Status)["totalCount"] -eq 10 }) (Get-Status)["totalCount"]
     $switch = @((Get-Part "_folders").Controls | Where-Object { $_.Tag -eq "switch" })[0]
     Push $switch
     Test-That "folder on" (Wait-For { (Get-Status)["totalCount"] -eq 20 })
+    $shownAfter = @((Read-State).shownPaths)
+    Test-That "its progress is kept" (@($shownBefore | Where-Object { $_ -notin $shownAfter }).Count -eq 0) "$($shownBefore.Count) before, $($shownAfter.Count) after"
+    Test-That "both folders were in that check" (@($shownBefore | Where-Object { $_ -like "*\one\*" }).Count -gt 0 -and @($shownBefore | Where-Object { $_ -like "*\two\*" }).Count -gt 0)
+    $switch = @((Get-Part "_folders").Controls | Where-Object { $_.Tag -eq "switch" })[0]
     Rename-Item "$work\lib\two" "away"
     $scan = @((Get-Part "_settingsSide").Controls | Where-Object { $_.Text -eq "Scan folders now" })[0]
     Push $scan
