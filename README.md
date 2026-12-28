@@ -50,4 +50,4 @@ powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 - `tests\window-test.ps1` presses the window's controls on a small made-up library.
 - `tests\setup-test.ps1` installs, updates and uninstalls in a temporary folder.
 
-Made by buch.
+Made by buch. If you enjoy the app, you can [buy me a coffee](https://buymeacoffee.com/buch).
