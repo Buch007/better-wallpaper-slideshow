@@ -99,6 +99,10 @@ try {
 
     Write-Host "-- Settings"
     Show-View "settings"
+    # Checked without pressing it, because that would open a browser.
+    $coffee = Get-Part "_coffee"; $side = Get-Part "_settingsSide"
+    $url = $script:type.GetField("CoffeeUrl", [Reflection.BindingFlags]"NonPublic,Static").GetValue($null)
+    Test-That "coffee link is at the bottom right" ($coffee.Visible -and $url -eq "https://buymeacoffee.com/buch" -and $coffee.Bottom -gt $side.Height - 30 -and $coffee.Right -gt $side.Width - 30 -and (Get-Part "_author").Right -le $coffee.Left)
     Push (Get-Part "_days")[3]
     Test-That "60 days" (Wait-For { (Get-Status)["targetDays"] -eq 60 -and (Get-Part "_days")[3].Active })
     Push (Get-Part "_fixed")[1]

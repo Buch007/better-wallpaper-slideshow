@@ -825,6 +825,7 @@ namespace BetterWallpaperGUI
     public class MainForm : Form
     {
         private const int SideWidth = 300;
+        private const string CoffeeUrl = "https://buymeacoffee.com/buch";
         private static readonly int[] DayChoices = { 7, 14, 30, 60, 90 };
         private static readonly int[] FixedChoices = { 5, 15, 30, 60 };
         private static readonly string[] Fits = { "fill", "fit", "stretch", "center", "span" };
@@ -868,7 +869,8 @@ namespace BetterWallpaperGUI
         private TextBox _minutes;
         private Panel _minutesLine;
         private Words _minutesWord;
-        private Words _pace, _note, _problems;
+        private Words _pace, _note, _problems, _author;
+        private InkButton _coffee;
         private MoonSwitch _boot, _auto, _repeat, _battery;
         private List<Control> _optionControls;
 
@@ -1137,7 +1139,11 @@ namespace BetterWallpaperGUI
             Box(_settingsSide, "Start a fresh cycle", FreshCycle);
             _note = Label(_settingsSide, "", _small, Ink.Quiet, TextFormatFlags.WordBreak);
             _problems = Label(_settingsSide, "", _small, Ink.Warning, TextFormatFlags.WordBreak);
-            Label(_settingsSide, "author: buch", _small, Ink.Quiet, TextFormatFlags.SingleLine);
+            _author = Label(_settingsSide, "author: buch", _small, Ink.Quiet, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            _coffee = Word(_settingsSide, "Buy me a coffee", OpenCoffee);
+            _coffee.Font = _small;
+            _coffee.Fit();
+            _tips.SetToolTip(_coffee, "Opens buymeacoffee.com/buch in your browser");
         }
 
         // ---- arranging ----
@@ -1160,12 +1166,13 @@ namespace BetterWallpaperGUI
             int sy = Ink.U(12), inner = side - 2 * pad;
             foreach (Control c in _settingsSide.Controls)
             {
-                if (c is InkButton) { c.SetBounds(pad, sy, inner, Ink.U(38)); sy += Ink.U(46); }
+                if (c is InkButton && c != _coffee) { c.SetBounds(pad, sy, inner, Ink.U(38)); sy += Ink.U(46); }
             }
             _note.SetBounds(pad, sy + Ink.U(8), inner, Ink.U(74));
-            var author = _settingsSide.Controls[_settingsSide.Controls.Count - 1];
-            author.SetBounds(pad, h - navH - Ink.U(36), inner, Ink.U(20));
-            _problems.SetBounds(pad, _note.Bottom + Ink.U(8), inner, Math.Max(0, author.Top - _note.Bottom - Ink.U(20)));
+            int last = h - navH - Ink.U(42);
+            _coffee.Location = new Point(side - pad + Ink.U(8) - _coffee.Width, last);
+            _author.SetBounds(pad, last, _coffee.Left - pad, _coffee.Height);
+            _problems.SetBounds(pad, _note.Bottom + Ink.U(8), inner, Math.Max(0, _author.Top - _note.Bottom - Ink.U(20)));
         }
 
         private void ArrangeNow(int side, int h)
@@ -1577,6 +1584,12 @@ namespace BetterWallpaperGUI
             if (((ArrayList)Get(ReadConfig(), "folders", new ArrayList())).Count <= 1) { Note("Keep at least one folder. Add another before removing this one.", true); return; }
             if (MessageBox.Show(this, "Stop using this folder?\n\n" + path + "\n\nYour image files are not deleted.", "Better Wallpaper", MessageBoxButtons.OKCancel, MessageBoxIcon.None) != DialogResult.OK) return;
             BeginInvoke((Action)delegate { SaveSettings(delegate(Dictionary<string, object> c) { ((ArrayList)c["folders"]).RemoveAt(index); }); });
+        }
+
+        private void OpenCoffee()
+        {
+            try { Process.Start(CoffeeUrl); }
+            catch { Note("Could not open your browser. The page is " + CoffeeUrl.Replace("https://", "") + ".", true); }
         }
 
         private void FreshCycle()
