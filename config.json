@@ -1,0 +1,15 @@
+{
+  "author": "buch",
+  "appName": "Better Wallpaper",
+  "timingMode": "days",
+  "targetDays": 30,
+  "intervalSeconds": 1800,
+  "favoriteBoostMultiplier": 3,
+  "fitMode": "fill",
+  "startOnBoot": true,
+  "autoScanNewFiles": true,
+  "pauseOnBattery": false,
+  "avoidConsecutiveDuplicates": true,
+  "folders": [],
+  "favorites": []
+}
