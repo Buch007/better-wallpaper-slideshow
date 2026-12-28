@@ -7,7 +7,7 @@ A lightweight Windows wallpaper changer for large image collections. Every image
 ## Install
 
 1. Download [BetterWallpaper-Setup.exe](https://github.com/Buch007/better-wallpaper-slideshow/raw/main/BetterWallpaper-Setup.exe).
-2. Run it and choose **Install Now**. It installs for your account only.
+2. Run it and choose **Install**. It installs for your account only.
 3. Open **Settings** and add a folder of wallpapers.
 
 It runs on Windows 10 and 11 and uses the .NET Framework 4 that comes with them. The setup file is not signed, so Windows may show a warning before it opens.
@@ -31,16 +31,23 @@ The tray icon is the same moon. Right-click it for the next image, next, previou
 
 Settings and progress are stored in `%LOCALAPPDATA%\BetterWallpaper`.
 
+## Update or uninstall
+
+To update, download and run the new setup file. Your folders, favorites and progress are kept.
+
+To uninstall, open Windows **Settings > Apps > Installed apps** and choose Better Wallpaper. You can keep or delete your settings and progress. Your image files are not deleted.
+
 ## Build and test
 
-`Install.bat` builds the setup file with the C# compiler included in Windows, then opens it. To build without opening it:
+`tools\build.ps1` builds the setup file with the C# compiler included in Windows:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\Install-BetterWallpaper.ps1 -NoLaunch
+powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 ```
 
 - `tests\run-tests.ps1` checks the queue, timing, saving and scanning rules.
 - `tests\upgrade-test.ps1` checks the full app on a copy of your settings.
 - `tests\window-test.ps1` presses the window's controls on a small made-up library.
+- `tests\setup-test.ps1` installs, updates and uninstalls in a temporary folder.
 
 Made by buch.

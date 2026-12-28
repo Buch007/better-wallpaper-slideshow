@@ -1,4 +1,4 @@
-# Draws assets\app-icon.ico and assets\tray-icon.ico from src\MoonArt.cs.
+# Draws assets\app-icon.ico from src\MoonArt.cs.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Add-Type -Path "$root\src\MoonArt.cs" -ReferencedAssemblies System.Drawing
@@ -44,5 +44,5 @@ foreach ($i in $images) {
 }
 foreach ($i in $images) { $w.Write([byte[]]$i.Bytes) }
 $w.Flush()
-foreach ($name in "app-icon.ico", "tray-icon.ico") { [IO.File]::WriteAllBytes("$root\assets\$name", $ms.ToArray()) }
-Write-Host "Icons written: $($ms.Length) bytes"
+[IO.File]::WriteAllBytes("$root\assets\app-icon.ico", $ms.ToArray())
+Write-Host "Icon written: $($ms.Length) bytes"
