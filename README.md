@@ -25,6 +25,8 @@ The tray icon is the same moon. Right-click it for the next image, next, previou
 ## How the cycle works
 
 - Choose to show everything in 7, 14, 30, 60 or 90 days. The time per image adjusts to how much you use the PC, between 10 minutes and 2 hours. You can also set a fixed time.
+- The order is random, with images from your folders mixed together.
+- Favorites go in rounds. Each round is in a new random order, and every favorite is shown before any comes up again.
 - Identical copies of an image count as one.
 - If a folder is disconnected, its progress is kept until it returns.
 - Your image files are never changed, and the app does not send anything over the internet.

@@ -139,6 +139,16 @@ try {
     $profile1 = Send-App "/export-profile"
     Test-That "profile export" ($profile1.settings.timingMode -eq "fixed" -and @($profile1.favorites).Count -eq 2)
 
+    # A renamed favorite stays a favorite. Another image that takes its old name does not become one.
+    $s = Send-App ("/set-active?path=" + [uri]::EscapeDataString("$work\lib\one\a2.png"))
+    Rename-Item "$work\lib\one\a2.png" "kept.png"
+    New-Picture "$work\lib\one\a2.png" 500
+    New-Picture "$work\lib\two\a1.png" 501
+    $r = Send-App "/scan"
+    $favorites = @((Send-App "/library?filter=favorites&limit=50").items | ForEach-Object { $_.path.Substring("$work\lib\".Length) } | Sort-Object)
+    Test-That "favorites follow the image, not the name" (($favorites -join ", ") -eq "one\a1.png, one\kept.png") ($favorites -join ", ")
+    Test-That "renamed image keeps its progress" ($r.shownCount -eq $s.shownCount -and $r.currentWallpaper -eq "$work\lib\one\kept.png") "$($s.shownCount) before, $($r.shownCount) after"
+
     $s = Send-App "/next"
     Stop-App
     [IO.File]::WriteAllText("$work\small\cycle-state.json", '{"cycleNumber":2,"queue":["C:')

@@ -329,6 +329,165 @@ internal static class Tests
         Check(state.queue.SequenceEqual(new[] { "c" }), "copy still queued");
     }
 
+    // ---- order ----
+    private static void FavoritesGoInRounds()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = new World(740, 11, 4, seed);
+            var played = new List<string>();
+            for (int i = 0; i < 773 * 3; i++) played.Add(w.Step());
+            Equal(3, w.State.cycleNumber, "cycles played");
+            var favs = played.Where(w.Favorites.Contains).ToList();
+            var orders = new HashSet<string>();
+            for (int i = 0; i < favs.Count; i += 11)
+            {
+                Equal(11, favs.Skip(i).Take(11).Distinct().Count(), "favorites in round " + (i / 11 + 1) + ", seed " + seed);
+                orders.Add(string.Join("|", favs.Skip(i).Take(11).ToArray()));
+            }
+            Equal(12, orders.Count, "different favorite orders");
+            CheckRests(favs, 5, "seed " + seed);
+        }
+    }
+
+    // At least this many other favorites come between two turns of the same one.
+    private static void CheckRests(List<string> favs, int others, string what)
+    {
+        for (int i = 0; i < favs.Count; i++)
+            for (int j = i + 1; j < favs.Count && j <= i + others; j++)
+                Check(favs[i] != favs[j], what + ": favorite back after " + (j - i - 1) + " others");
+    }
+
+    private static void FavoritesComeUpRegularly()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = new World(740, 11, 4, seed);
+            int since = 0;
+            for (int i = 0; i < 773 * 2; i++)
+            {
+                since++;
+                if (!w.Favorites.Contains(w.Step())) { Check(since <= 32, "no favorite for " + since + " images"); continue; }
+                Check(i < 20 || since >= 5, "favorites only " + since + " apart, seed " + seed);
+                since = 0;
+            }
+        }
+    }
+
+    private static void NewFavoriteJoinsTheRound()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = new World(740, 11, 4, seed);
+            for (int i = 0; i < 600; i++) w.Step();
+            string late = w.State.queue.Last(delegate(string p) { return !w.Favorites.Contains(p); });
+            w.Favorites.Add(late);
+            w.Engine.Reconcile();
+            var favs = w.PlayCycle().Where(w.Favorites.Contains).ToList();
+            Check(favs.Contains(late), "new favorite not shown");
+            CheckRests(favs, 3, "seed " + seed);
+            Equal(740, w.Engine.ShownCount, "coverage");
+        }
+    }
+
+    private static void PlayingFavoritesByHandKeepsRounds()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = new World(740, 11, 4, seed);
+            for (int i = 0; i < 100; i++) w.Step();
+            string mine = w.Favorites.First(delegate(string p) { return p != w.State.currentWallpaperPath; });
+            w.Engine.Pin(mine); w.Step();
+            w.Engine.Reconcile();
+            var counts = w.Favorites.ToDictionary(delegate(string p) { return p; }, delegate(string p) { return Used(w, p); });
+            while (w.Engine.TurnsLeft > 0)
+            {
+                string p = w.Step();
+                if (!counts.ContainsKey(p)) continue;
+                int least = counts.Values.Min();
+                Check(counts[p] == least, "a favorite came back before the round was over, seed " + seed);
+                counts[p]++;
+            }
+            Check(counts.Values.All(delegate(int n) { return n == 4; }), "4 turns each");
+        }
+    }
+
+    private static int LongestFolderRun(IEnumerable<string> played)
+    {
+        int run = 0, longest = 0; string last = null;
+        foreach (string p in played)
+        {
+            string folder = p.Substring(0, p.LastIndexOf('\\'));
+            run = folder == last ? run + 1 : 1;
+            last = folder;
+            longest = Math.Max(longest, run);
+        }
+        return longest;
+    }
+
+    private static World TwoFolders(int first, int second, int seed)
+    {
+        var w = new World(0, 0, 4, seed);
+        for (int i = 0; i < first; i++) w.Files.Add(@"A:\one\" + i + ".jpg");
+        for (int i = 0; i < second; i++) w.Files.Add(@"A:\two\" + i + ".jpg");
+        w.Refresh();
+        return w;
+    }
+
+    private static void FoldersAreMixed()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = TwoFolders(400, 340, seed);
+            var first = w.PlayCycle();
+            Check(LongestFolderRun(first) <= 5, "first cycle, " + LongestFolderRun(first) + " in a row from one folder");
+            var second = new List<string> { w.Step() };
+            second.AddRange(w.PlayCycle());
+            Check(LongestFolderRun(second) <= 6, "second cycle, " + LongestFolderRun(second) + " in a row from one folder");
+            Equal(740, second.Distinct().Count(), "coverage");
+            Check(!first.SequenceEqual(second), "same order twice");
+
+            // A small folder is spread over the whole cycle instead of coming all at once.
+            w = TwoFolders(700, 40, seed);
+            var played = w.PlayCycle();
+            for (int part = 0; part < 4; part++)
+            {
+                int n = played.Skip(part * 185).Take(185).Count(delegate(string p) { return p.StartsWith(@"A:\two"); });
+                Check(n >= 8 && n <= 12, "small folder: " + n + " in part " + part);
+            }
+        }
+    }
+
+    private static void NewFolderIsMixedIn()
+    {
+        for (int seed = 1; seed <= 25; seed++)
+        {
+            var w = TwoFolders(300, 0, seed);
+            for (int i = 0; i < 50; i++) w.Step();
+            for (int i = 0; i < 250; i++) w.Files.Add(@"A:\new\" + i + ".jpg");
+            w.Refresh();
+            Check(LongestFolderRun(w.State.queue) <= 5, LongestFolderRun(w.State.queue) + " in a row");
+            w.PlayCycle();
+            Equal(550, w.Engine.ShownCount, "coverage");
+        }
+    }
+
+    private static void OldOrderIsMixedOnce()
+    {
+        var w = TwoFolders(200, 200, 4);
+        for (int i = 0; i < 40; i++) w.Step();
+        var left = w.State.queue.OrderBy(delegate(string p) { return p; }).ToList();
+        w.State.queue = new List<string>(left);
+        w.State.spacingKey = "4|";
+        w.Engine.Reconcile();
+        Check(LongestFolderRun(w.State.queue) <= 5, "old order kept its clumps");
+        Check(left.SequenceEqual(w.State.queue.OrderBy(delegate(string p) { return p; })), "turns changed");
+        Equal(40, w.Engine.ShownCount, "progress");
+        var order = w.State.queue.ToList();
+        w.Engine.Reconcile();
+        Check(order.SequenceEqual(w.State.queue), "mixed again");
+    }
+
     // ---- timing ----
     private static double Simulate(int images, int favs, Func<int, double> hoursOnDay, out int shown, out int firstInterval, out bool inLimits)
     {
@@ -490,6 +649,138 @@ internal static class Tests
         finally { Directory.Delete(d, true); }
     }
 
+    // ---- favorites ----
+    private sealed class FavoriteWorld : IDisposable
+    {
+        public string Dir = TempDir();
+        public DuplicateIndex Index = new DuplicateIndex();
+        public FavoriteStore Store = new FavoriteStore();
+        public string Unplugged;
+
+        public FavoriteWorld()
+        {
+            Directory.CreateDirectory(At("one")); Directory.CreateDirectory(At("two"));
+            Write(@"one\a.jpg", "sun"); Write(@"one\b.jpg", "sea"); Write(@"two\a.jpg", "oak"); Write(@"two\c.jpg", "a longer one");
+            Scan();
+        }
+
+        public string At(string name) { return Path.Combine(Dir, name); }
+        public void Write(string name, string text) { File.WriteAllText(At(name), text); }
+        public void Move(string from, string to) { File.Move(At(from), At(to)); }
+
+        public bool Scan()
+        {
+            Index.Build(Directory.GetFiles(Dir, "*.jpg", SearchOption.AllDirectories)
+                .Where(delegate(string f) { return Unplugged == null || !f.StartsWith(At(Unplugged)); }).OrderBy(delegate(string f) { return f; }).ToList());
+            return Store.Update(Index);
+        }
+
+        public void Expect(string what, params string[] names)
+        {
+            string found = string.Join(", ", Store.Images.Select(delegate(string p) { return p.Substring(Dir.Length + 1); }).OrderBy(delegate(string p) { return p; }).ToArray());
+            Equal(string.Join(", ", names), found, what);
+        }
+
+        public void Dispose() { Directory.Delete(Dir, true); }
+    }
+
+    private static void FavoriteIsOneExactImage()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Store.Add(w.At(@"one\a.jpg"));
+            w.Expect("same name elsewhere", @"one\a.jpg");
+            w.Scan(); w.Expect("after a scan", @"one\a.jpg");
+            w.Store.Add(w.At(@"two\a.jpg"));
+            w.Store.Remove(w.At(@"one\a.jpg"), w.Index);
+            w.Expect("removing one keeps the other", @"two\a.jpg");
+            Equal(1, w.Store.Files.Count, "saved favorites");
+        }
+    }
+
+    private static void FavoriteFollowsItsImage()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Store.Add(w.At(@"one\a.jpg"));
+            Check(!w.Scan(), "nothing changed, nothing to save");
+            w.Move(@"one\a.jpg", @"two\renamed.jpg");
+            w.Write(@"one\a.jpg", "fog");
+            Check(w.Scan(), "change should be saved");
+            w.Expect("renamed, moved, and its name taken", @"two\renamed.jpg");
+            Equal(w.At(@"two\renamed.jpg"), w.Store.MovedTo(w.At(@"one\a.jpg")), "progress follows when the name was taken");
+            w.Move(@"two\renamed.jpg", @"one\again.jpg");
+            w.Scan(); w.Expect("moved again", @"one\again.jpg");
+            Equal(w.At(@"one\again.jpg"), w.Store.MovedTo(w.At(@"two\renamed.jpg")), "progress follows");
+            w.Write(@"one\again.jpg", "edited picture");
+            w.Scan(); w.Expect("edited in place", @"one\again.jpg");
+        }
+    }
+
+    private static void FavoriteWaitsWhileMissing()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Store.Add(w.At(@"two\c.jpg"));
+            w.Unplugged = "two";
+            w.Scan(); w.Expect("folder away"); Equal(1, w.Store.Files.Count, "still remembered");
+            w.Unplugged = null;
+            w.Scan(); w.Expect("folder back", @"two\c.jpg");
+            File.Delete(w.At(@"two\c.jpg"));
+            w.Scan(); w.Expect("deleted");
+            w.Write(@"one\restored.jpg", "a longer one");
+            w.Scan(); w.Expect("restored elsewhere", @"one\restored.jpg");
+        }
+    }
+
+    private static void FavoriteCopies()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Write(@"two\copy.jpg", "sun"); w.Scan();
+            w.Store.Add(w.At(@"one\a.jpg"));
+            File.Delete(w.At(@"one\a.jpg"));
+            w.Scan(); w.Expect("copy that is left", @"two\copy.jpg");
+            Equal(1, w.Store.Files.Count, "one favorite");
+            w.Store.Remove(w.At(@"two\copy.jpg"), w.Index);
+            w.Scan(); w.Expect("removed");
+        }
+    }
+
+    private static void OldFavoriteNames()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Store.Files = FavoriteStore.FromNames(new[] { "A.jpg", "later.jpg" });
+            Check(w.Scan(), "change should be saved");
+            w.Expect("every image that was a favorite", @"one\a.jpg", @"two\a.jpg");
+            w.Write(@"two\later.jpg", "new");
+            w.Scan(); w.Expect("name found later", @"one\a.jpg", @"two\a.jpg", @"two\later.jpg");
+            Directory.CreateDirectory(w.At("three")); w.Write(@"three\a.jpg", "elm");
+            w.Scan(); w.Expect("name is used once", @"one\a.jpg", @"two\a.jpg", @"two\later.jpg");
+        }
+    }
+
+    private static void ImportedFavorites()
+    {
+        using (var w = new FavoriteWorld())
+        {
+            w.Store.Add(w.At(@"one\b.jpg"));
+            string sun = DuplicateIndex.HashOf(w.At(@"one\a.jpg"));
+            int missing = w.Store.Import(new[]
+            {
+                new FavoriteFile { path = w.At(@"one\a.jpg") },
+                new FavoriteFile { path = "a.jpg" },
+                new FavoriteFile { path = @"Q:\other pc\c.jpg" },
+                new FavoriteFile { path = "nowhere.jpg" }
+            }, w.Index, delegate { return false; });
+            Equal(1, missing, "not found");
+            w.Expect("exact path wins over its name", @"one\a.jpg", @"two\c.jpg");
+            w.Store.Import(new[] { new FavoriteFile { path = @"Q:\other pc\x.jpg", size = 3, hash = sun } }, w.Index, delegate { return false; });
+            w.Expect("found by content", @"one\a.jpg");
+        }
+    }
+
     private static int Main()
     {
         Run("every image shown, favorites spread, no repeats", FullCoverageAndTurns);
@@ -506,6 +797,13 @@ internal static class Tests
         Run("previous, play next, set active", PreviousPinAndSetActive);
         Run("old saved progress carries over", OldSavedProgress);
         Run("copy replaces deleted file", CopyReplacesDeletedFile);
+        Run("favorites go in shuffled rounds", FavoritesGoInRounds);
+        Run("favorites come up regularly", FavoritesComeUpRegularly);
+        Run("new favorite joins the round", NewFavoriteJoinsTheRound);
+        Run("playing a favorite by hand keeps rounds", PlayingFavoritesByHandKeepsRounds);
+        Run("folders are mixed", FoldersAreMixed);
+        Run("new folder is mixed in", NewFolderIsMixedIn);
+        Run("old order is mixed once", OldOrderIsMixedOnce);
         Run("30 days with steady and uneven use", ThirtyDays);
         Run("late finish keeps every image", LateFinishKeepsImages);
         Run("timing limits", TimingLimits);
@@ -513,6 +811,12 @@ internal static class Tests
         Run("saving and backup", SavingAndBackup);
         Run("scanning", Scanning);
         Run("identical copies", IdenticalCopies);
+        Run("favorite is one exact image", FavoriteIsOneExactImage);
+        Run("favorite follows its image", FavoriteFollowsItsImage);
+        Run("favorite waits while missing", FavoriteWaitsWhileMissing);
+        Run("favorite with copies", FavoriteCopies);
+        Run("old favorite names", OldFavoriteNames);
+        Run("imported favorites", ImportedFavorites);
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }

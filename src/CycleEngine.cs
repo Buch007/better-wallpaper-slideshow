@@ -78,6 +78,8 @@ namespace BetterWallpaper
     public class CycleEngine
     {
         private const int MaxHistory = 100;
+        // Change this when the order rules change, so saved queues are mixed again once.
+        private const string OrderRules = "rounds";
         private static readonly StringComparer Cmp = StringComparer.OrdinalIgnoreCase;
         private readonly PersistedCycleState _s;
         private readonly Random _rng;
@@ -143,6 +145,8 @@ namespace BetterWallpaper
             foreach (string p in _s.shownPaths)
                 if (!used.ContainsKey(p)) used[p] = Math.Max(1, Wanted(p) - Get(queued, p));
 
+            JoinCurrentRound(queued, failed);
+
             // Set aside what is in an unavailable folder and still unseen.
             var waiting = new List<string>();
             foreach (string p in _s.aside.Concat(_s.pinned).Concat(_s.queue))
@@ -168,39 +172,69 @@ namespace BetterWallpaper
 
             // Add new images, returning images and any missing favorite turns.
             var carried = new HashSet<string>(_s.carried, Cmp);
-            bool added = false;
+            var fresh = new List<string>();
+            bool respace = false;
             foreach (string p in Library.Images)
             {
                 if (failed.Contains(p)) continue;
                 int missing = Allowed(p, shown, pinned) - Get(kept, p);
-                for (int i = 0; i < missing; i++)
+                if (missing <= 0) continue;
+                if (IsFavorite(p)) respace = true;
+                if (carried.Contains(p))
                 {
-                    int pos;
-                    if (i == 0 && carried.Contains(p)) pos = _rng.Next(0, _s.queue.Count / 10 + 1);
-                    else if (missing == 1) pos = _rng.Next(0, _s.queue.Count + 1);
-                    else pos = (int)(SpreadPosition(i, missing) * _s.queue.Count);
-                    _s.queue.Insert(pos, p);
-                    added = true;
+                    _s.queue.Insert(_rng.Next(0, _s.queue.Count / 10 + 1), p);
+                    missing--;
                 }
+                for (int i = 0; i < missing; i++) fresh.Add(p);
+            }
+            if (fresh.Count > 0)
+            {
+                Shuffle(fresh);
+                _s.queue = InOrder(Evenly(_s.queue).Concat(MixFolders(fresh)));
             }
             _s.carried = _s.carried.Where(delegate(string p) { return Library.Resolve(p) == null; }).ToList();
 
             string key = SpacingKey();
-            if (_s.spacingKey != key)
+            bool oldRules = _s.spacingKey == null || !_s.spacingKey.StartsWith(OrderRules + "|", StringComparison.Ordinal);
+            if (_s.spacingKey != key || respace)
             {
-                Respace();
+                Respace(oldRules);
                 _s.spacingKey = key;
             }
-            else if (added)
+            else if (fresh.Count > 0)
             {
                 SeparateRepeats(null);
             }
         }
 
-        // Spreads the remaining favorite turns evenly. Other images keep their order.
-        public void Respace()
+        // A new or returning favorite starts in the round the others are in. Without this it
+        // would have turns left over and come up again and again with no other favorite between.
+        private void JoinCurrentRound(Dictionary<string, int> queued, HashSet<string> failed)
+        {
+            if (_s.spacingKey == null) return;
+            var before = new HashSet<string>(_s.spacingKey.Split('|')
+                .Select(delegate(string p) { return Library.Resolve(p) ?? p; }), Cmp);
+            var pinned = CountBy(_s.pinned.Select(Library.Resolve));
+            var joining = new List<string>();
+            int round = int.MaxValue;
+            foreach (string p in Library.Images)
+            {
+                if (!IsFavorite(p) || failed.Contains(p)) continue;
+                int used = Get(_s.turnsShown, p);
+                bool lostTurns = used < Wanted(p) && Get(queued, p) + Get(pinned, p) == 0;
+                if (!before.Contains(p) || lostTurns) joining.Add(p);
+                else round = Math.Min(round, used);
+            }
+            if (round == int.MaxValue) return;
+            foreach (string p in joining)
+                if (Get(_s.turnsShown, p) < round) _s.turnsShown[p] = round;
+        }
+
+        // Places the remaining favorite turns again. Other images keep their order unless mix is set.
+        private void Respace(bool mix)
         {
             var others = _s.queue.Where(delegate(string p) { return !IsFavorite(p); }).ToList();
+            if (mix) others = InOrder(MixFolders(others));
             var turns = CountBy(_s.queue.Where(delegate(string p) { return IsFavorite(p); }));
             _s.queue = Merge(others, turns);
             SeparateRepeats(null);
@@ -321,7 +355,7 @@ namespace BetterWallpaper
             Shuffle(others);
             var turns = new Dictionary<string, int>(Cmp);
             foreach (string p in Library.Images) if (IsFavorite(p)) turns[p] = Wanted(p);
-            _s.queue = Merge(others, turns);
+            _s.queue = Merge(InOrder(MixFolders(others)), turns);
 
             var recent = new HashSet<string>(_s.recent, Cmp);
             KeepRecentOutOfStart(recent);
@@ -329,23 +363,33 @@ namespace BetterWallpaper
             _s.spacingKey = SpacingKey();
         }
 
+        // Favorites are left alone here. Their rounds already keep recent ones back.
         private void KeepRecentOutOfStart(HashSet<string> recent)
         {
             var q = _s.queue;
             int head = q.Count / 10;
             for (int i = 0; i < head; i++)
             {
-                if (!recent.Contains(q[i])) continue;
-                // Favorites move as little as possible so their turns stay spread out.
-                int start = IsFavorite(q[i]) ? head : _rng.Next(head, q.Count);
-                for (int step = 0; step < q.Count - head; step++)
-                {
-                    int j = head + (start - head + step) % (q.Count - head);
-                    if (recent.Contains(q[j]) || IsFavorite(q[j])) continue;
-                    string t = q[i]; q[i] = q[j]; q[j] = t;
-                    break;
-                }
+                if (!recent.Contains(q[i]) || IsFavorite(q[i])) continue;
+                int start = _rng.Next(q.Count - head);
+                string folder = FolderOf(q[i]);
+                // Trading places within a folder keeps the folders mixed.
+                int j = FindSwap(start, head, delegate(string p) { return !recent.Contains(p) && !IsFavorite(p) && Cmp.Equals(FolderOf(p), folder); });
+                if (j < 0) j = FindSwap(start, head, delegate(string p) { return !recent.Contains(p) && !IsFavorite(p); });
+                if (j < 0) continue;
+                string t = q[i]; q[i] = q[j]; q[j] = t;
             }
+        }
+
+        private int FindSwap(int start, int head, Predicate<string> fits)
+        {
+            int count = _s.queue.Count - head;
+            for (int step = 0; step < count; step++)
+            {
+                int j = head + (start + step) % count;
+                if (fits(_s.queue[j])) return j;
+            }
+            return -1;
         }
 
         private void SeparateRepeats(HashSet<string> recent)
@@ -382,24 +426,70 @@ namespace BetterWallpaper
             }
         }
 
-        // Each favorite gets one turn in each equal part of the queue.
+        // Favorite turns are spread evenly through the other images.
         private List<string> Merge(List<string> others, Dictionary<string, int> favoriteTurns)
         {
+            var turns = FavoriteRounds(favoriteTurns);
+            var placed = Evenly(others).ToList();
+            // Staying off the edges of each part keeps neighbors from bunching up.
+            for (int i = 0; i < turns.Count; i++)
+                placed.Add(new KeyValuePair<double, string>((i + 0.2 + 0.6 * _rng.NextDouble()) / turns.Count, turns[i]));
+            return InOrder(placed);
+        }
+
+        // Every favorite has a turn before any has another. Each round is shuffled again, and
+        // the favorites seen last wait for the second half of the next round.
+        private List<string> FavoriteRounds(Dictionary<string, int> turns)
+        {
+            var result = new List<string>();
+            if (turns.Count == 0) return result;
+            int half = Library.Images.Count(delegate(string p) { return IsFavorite(p); }) / 2;
+            var seen = _s.history.Concat(new[] { _s.currentWallpaperPath }).Concat(_s.pinned)
+                .Where(delegate(string p) { return p != null && IsFavorite(p); }).ToList();
+            for (int left = turns.Values.Max(); left > 0; left--)
+            {
+                var round = turns.Where(delegate(KeyValuePair<string, int> kv) { return kv.Value >= left; })
+                    .Select(delegate(KeyValuePair<string, int> kv) { return kv.Key; }).ToList();
+                Shuffle(round);
+                var late = new HashSet<string>(seen.AsEnumerable().Reverse().Distinct(Cmp).Take(half), Cmp);
+                var order = round.Where(delegate(string p) { return !late.Contains(p); }).Take(half).ToList();
+                var rest = round.Except(order, Cmp).ToList();
+                Shuffle(rest);
+                order.AddRange(rest);
+                result.AddRange(order);
+                seen.AddRange(order);
+            }
+            return result;
+        }
+
+        // Gives each folder's images evenly spaced places, with some chance in each. Folders then
+        // take turns in proportion to their size. The order within a folder is kept.
+        private List<KeyValuePair<double, string>> MixFolders(List<string> images)
+        {
             var placed = new List<KeyValuePair<double, string>>();
-            for (int i = 0; i < others.Count; i++)
-                placed.Add(new KeyValuePair<double, string>((i + 0.5) / others.Count, others[i]));
-            foreach (var kv in favoriteTurns)
-                for (int i = 0; i < kv.Value; i++)
-                    placed.Add(new KeyValuePair<double, string>(SpreadPosition(i, kv.Value), kv.Key));
+            foreach (var folder in images.GroupBy(FolderOf, Cmp))
+            {
+                int i = 0, count = folder.Count();
+                foreach (string p in folder)
+                    placed.Add(new KeyValuePair<double, string>((i++ + _rng.NextDouble()) / count, p));
+            }
+            return placed;
+        }
+
+        private static IEnumerable<KeyValuePair<double, string>> Evenly(List<string> images)
+        {
+            return images.Select(delegate(string p, int i) { return new KeyValuePair<double, string>((i + 0.5) / images.Count, p); });
+        }
+
+        private static List<string> InOrder(IEnumerable<KeyValuePair<double, string>> placed)
+        {
             return placed.OrderBy(delegate(KeyValuePair<double, string> x) { return x.Key; })
                 .Select(delegate(KeyValuePair<double, string> x) { return x.Value; }).ToList();
         }
 
-        // Stays off the edges of each part, so turns in neighboring parts never bunch up.
-        private double SpreadPosition(int part, int parts)
+        private static string FolderOf(string path)
         {
-            if (parts == 1) return _rng.NextDouble();
-            return (part + 0.2 + 0.6 * _rng.NextDouble()) / parts;
+            return path.Substring(0, path.LastIndexOf('\\') + 1);
         }
 
         private void Show(string path)
@@ -439,7 +529,7 @@ namespace BetterWallpaper
 
         private string SpacingKey()
         {
-            return Boost + "|" + string.Join("|", Library.Images.Where(delegate(string p) { return IsFavorite(p); }).ToArray());
+            return OrderRules + "|" + Boost + "|" + string.Join("|", Library.Images.Where(delegate(string p) { return IsFavorite(p); }).ToArray());
         }
 
         private string Keep(string path)

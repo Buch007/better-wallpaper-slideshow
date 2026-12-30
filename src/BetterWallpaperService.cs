@@ -48,7 +48,9 @@ namespace BetterWallpaper
         public bool pauseOnBattery { get; set; }
         public bool avoidConsecutiveDuplicates { get; set; }
         public List<FolderConfig> folders { get; set; }
+        // File names, kept for older versions. favoriteFiles is the real list.
         public List<string> favorites { get; set; }
+        public List<FavoriteFile> favoriteFiles { get; set; }
 
         public ServiceConfig()
         {
@@ -88,7 +90,7 @@ namespace BetterWallpaper
         private CycleEngine _engine;
         private readonly DuplicateIndex _index = new DuplicateIndex();
         private ScanResult _scan = new ScanResult();
-        private HashSet<string> _favoriteImages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly FavoriteStore _favorites = new FavoriteStore();
         private readonly List<string> _notices = new List<string>();
         private string _saveProblem;
         private bool _fileMissing;
@@ -312,6 +314,7 @@ namespace BetterWallpaper
                 try { if (File.Exists(_statePath)) File.Copy(_statePath, _statePath + ".before-reset", true); } catch { }
             }
             _config = cfg;
+            _favorites.Files = cfg.favoriteFiles ?? FavoriteStore.FromNames(cfg.favorites);
             if (save) SaveConfig();
         }
 
@@ -336,6 +339,8 @@ namespace BetterWallpaper
 
         private void SaveConfig()
         {
+            _config.favoriteFiles = _favorites.Files;
+            _config.favorites = _favorites.Files.Select(delegate(FavoriteFile f) { return FavoriteStore.NameOf(f.path); }).ToList();
             TrySave(_configPath, _config);
         }
 
@@ -404,10 +409,12 @@ namespace BetterWallpaper
                 _index.Build(scan.Files);
                 if (_json.Serialize(_index.Entries) != before) TrySave(_indexPath, _index.Entries);
                 _scan = scan;
+                if (_favorites.Update(_index)) SaveConfig();
 
                 _state.failed.RemoveAll(delegate(string p) { return _changedFiles.Contains(p); });
                 _changedFiles.Clear();
                 UpdateEngine();
+                _favorites.ForgetMoves();
             }
         }
 
@@ -416,20 +423,14 @@ namespace BetterWallpaper
         {
             lock (_syncLock)
             {
-                var names = new HashSet<string>(_config.favorites, StringComparer.OrdinalIgnoreCase);
-                _favoriteImages = new HashSet<string>(_index.Images.Where(delegate(string image)
-                {
-                    return _index.Members(image).Any(delegate(string m) { return names.Contains(Path.GetFileName(m)); });
-                }), StringComparer.OrdinalIgnoreCase);
-
                 var scan = _scan;
                 _engine.Library = new LibraryView
                 {
                     Images = _index.Images,
-                    Resolve = _index.Resolve,
+                    Resolve = delegate(string p) { return _favorites.MovedTo(p) ?? _index.Resolve(p); },
                     IsUnavailable = scan.IsUnavailable
                 };
-                _engine.IsFavorite = _favoriteImages.Contains;
+                _engine.IsFavorite = _favorites.Images.Contains;
                 _engine.Boost = _config.favoriteBoostMultiplier;
                 _engine.AvoidRepeats = _config.avoidConsecutiveDuplicates;
                 _engine.Reconcile();
@@ -657,15 +658,8 @@ namespace BetterWallpaper
             {
                 string image = _index.Resolve(path);
                 if (image == null) return;
-                if (_favoriteImages.Contains(image))
-                {
-                    var names = new HashSet<string>(_index.Members(image).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
-                    _config.favorites.RemoveAll(delegate(string f) { return names.Contains(f); });
-                }
-                else
-                {
-                    _config.favorites.Add(Path.GetFileName(image));
-                }
+                if (_favorites.Images.Contains(image)) _favorites.Remove(image, _index);
+                else _favorites.Add(image);
                 UpdateEngine();
                 SaveConfig();
                 SaveState();
@@ -869,7 +863,7 @@ namespace BetterWallpaper
             var matching = _index.Images.Where(delegate(string file)
             {
                 if (search != "" && !_index.Members(file).Any(delegate(string m) { return m.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0; })) return false;
-                if (filter == "favorites") return _favoriteImages.Contains(file);
+                if (filter == "favorites") return _favorites.Images.Contains(file);
                 if (filter == "shown") return shownSet.Contains(file);
                 if (filter == "remaining") return !shownSet.Contains(file);
                 return true;
@@ -883,7 +877,7 @@ namespace BetterWallpaper
                     path = file,
                     name = Path.GetFileNameWithoutExtension(file),
                     folder = Path.GetFileName(Path.GetDirectoryName(file) ?? ""),
-                    isFavorite = _favoriteImages.Contains(file),
+                    isFavorite = _favorites.Images.Contains(file),
                     shown = shownSet.Contains(file),
                     isCurrent = string.Equals(file, _state.currentWallpaperPath, StringComparison.OrdinalIgnoreCase),
                     isNext = string.Equals(file, next, StringComparison.OrdinalIgnoreCase)
@@ -911,14 +905,14 @@ namespace BetterWallpaper
                 queueRemaining = turns,
                 shownCount = _engine.ShownCount,
                 totalCount = _engine.TotalCount,
-                favoritesCount = _config.favorites.Count,
+                favoritesCount = _favorites.Files.Count,
                 remainingSeconds = _state.remainingSeconds,
                 intervalSeconds = interval,
                 timingMode = _config.timingMode,
                 targetDays = _config.targetDays,
                 daysLeft = CycleTiming.DaysLeft(_state, turns, interval, DateTime.Now),
                 isPaused = _state.isPaused,
-                isFavorite = _state.currentWallpaperPath != null && _favoriteImages.Contains(_state.currentWallpaperPath),
+                isFavorite = _state.currentWallpaperPath != null && _favorites.Images.Contains(_state.currentWallpaperPath),
                 historyCount = _state.history.Count,
                 problems = Problems()
             });
@@ -929,18 +923,7 @@ namespace BetterWallpaper
             lock (_syncLock)
             {
                 ScanLibrary();
-                var favSet = new HashSet<string>(_config.favorites ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
-                var matchedNames = new List<string>();
-                var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var matchedPaths = new List<string>();
-
-                foreach (string file in _scan.Files)
-                {
-                    string name = Path.GetFileName(file);
-                    if (!favSet.Contains(name)) continue;
-                    matchedPaths.Add(file);
-                    if (seenNames.Add(name)) matchedNames.Add(name);
-                }
+                var favorites = _favorites.Files.Where(delegate(FavoriteFile f) { return _index.Resolve(f.path) != null; }).ToList();
 
                 var foldersOut = new List<object>();
                 foreach (var f in _config.folders)
@@ -973,10 +956,29 @@ namespace BetterWallpaper
                         avoidConsecutiveDuplicates = _config.avoidConsecutiveDuplicates
                     },
                     folders = foldersOut,
-                    favorites = matchedNames,
-                    favoritePaths = matchedPaths
+                    favorites = favorites.Select(delegate(FavoriteFile f) { return FavoriteStore.NameOf(f.path); }).ToList(),
+                    favoritePaths = favorites.Select(delegate(FavoriteFile f) { return f.path; }).ToList(),
+                    favoriteFiles = favorites
                 });
             }
+        }
+
+        // The favorites in a profile, or null when it has none listed. Older profiles have names and paths only.
+        private List<FavoriteFile> ProfileFavorites(Dictionary<string, object> root)
+        {
+            object value;
+            if (root.TryGetValue("favoriteFiles", out value) && value != null)
+                return _json.ConvertToType<List<FavoriteFile>>(value);
+            List<FavoriteFile> found = null;
+            foreach (string field in new[] { "favorites", "favoritePaths", "favoriteRelativePaths" })
+            {
+                if (!root.TryGetValue(field, out value)) continue;
+                if (found == null) found = new List<FavoriteFile>();
+                var list = value as System.Collections.ArrayList;
+                if (list == null) continue;
+                found.AddRange(list.Cast<object>().Select(delegate(object o) { return new FavoriteFile { path = Convert.ToString(o ?? "").Trim() }; }));
+            }
+            return found;
         }
 
         private string ImportProfileJson(string rawBody)
@@ -1062,52 +1064,12 @@ namespace BetterWallpaper
                     ScanLibrary();
                     totalScanned = _scan.Files.Count;
 
-                    bool hasFavField = root.ContainsKey("favorites") || root.ContainsKey("favoritePaths") || root.ContainsKey("favoriteRelativePaths");
-                    if (hasFavField)
+                    var wanted = ProfileFavorites(root);
+                    if (wanted != null)
                     {
-                        var candidateNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        var candidatePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                        var favArr = root.ContainsKey("favorites") ? root["favorites"] as System.Collections.ArrayList : null;
-                        if (favArr != null)
-                        {
-                            foreach (object o in favArr)
-                            {
-                                string s = Convert.ToString(o ?? "").Trim();
-                                if (string.IsNullOrEmpty(s)) continue;
-                                candidateNames.Add(Path.GetFileName(s));
-                            }
-                        }
-
-                        var pathArr = (root.ContainsKey("favoritePaths") ? root["favoritePaths"] as System.Collections.ArrayList : null)
-                            ?? (root.ContainsKey("favoriteRelativePaths") ? root["favoriteRelativePaths"] as System.Collections.ArrayList : null);
-                        if (pathArr != null)
-                        {
-                            foreach (object o in pathArr)
-                            {
-                                string s = Convert.ToString(o ?? "").Trim();
-                                if (string.IsNullOrEmpty(s)) continue;
-                                candidatePaths.Add(s);
-                                candidateNames.Add(Path.GetFileName(s));
-                            }
-                        }
-
-                        totalCandidates = candidateNames.Count;
-                        var matchedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        var matchedNames = new List<string>();
-
-                        foreach (string file in _scan.Files)
-                        {
-                            string fname = Path.GetFileName(file);
-                            if (candidatePaths.Contains(file) || candidateNames.Contains(fname))
-                            {
-                                if (matchedSet.Add(fname)) matchedNames.Add(fname);
-                            }
-                        }
-
-                        _config.favorites = matchedNames;
-                        favoritesMatched = matchedSet.Count;
-                        favoritesMissing = Math.Max(0, totalCandidates - favoritesMatched);
+                        favoritesMissing = _favorites.Import(wanted, _index, _scan.IsUnavailable);
+                        favoritesMatched = _favorites.Images.Count;
+                        totalCandidates = favoritesMatched + favoritesMissing;
                     }
                     UpdateEngine();
 

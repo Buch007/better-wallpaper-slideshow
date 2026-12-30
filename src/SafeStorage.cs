@@ -190,6 +190,8 @@ namespace BetterWallpaper
         private readonly Dictionary<string, List<string>> _members = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _imageOfMissing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        private readonly Dictionary<string, long> _sizeOf = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
         public List<HashEntry> Entries = new List<HashEntry>();
         public List<string> Images = new List<string>();
 
@@ -214,7 +216,7 @@ namespace BetterWallpaper
 
             var entries = new List<HashEntry>();
             var firstWithHash = new Dictionary<string, string>();
-            _imageOf.Clear(); _members.Clear(); _imageOfMissing.Clear();
+            _imageOf.Clear(); _members.Clear(); _sizeOf.Clear(); _imageOfMissing.Clear();
             Images = new List<string>();
             foreach (string f in files)
             {
@@ -222,6 +224,7 @@ namespace BetterWallpaper
                 FileInfo fi;
                 if (info.TryGetValue(f, out fi))
                 {
+                    _sizeOf[f] = fi.Length;
                     HashEntry e;
                     if (known.TryGetValue(f, out e) && e.size == fi.Length && e.ticks == fi.LastWriteTimeUtc.Ticks) hash = e.hash;
                     else if (sizes[fi.Length] > 1) hash = HashOf(f);
@@ -264,7 +267,26 @@ namespace BetterWallpaper
             return image != null && _members.TryGetValue(image, out m) ? m : new List<string>();
         }
 
-        private static string HashOf(string path)
+        public bool HasFile(string path)
+        {
+            return _imageOf.ContainsKey(path);
+        }
+
+        // The image with exactly these contents, or null.
+        public string FindContent(long size, string hash)
+        {
+            if (hash == null) return null;
+            string file = _sizeOf.Where(delegate(KeyValuePair<string, long> kv) { return kv.Value == size; })
+                .Select(delegate(KeyValuePair<string, long> kv) { return kv.Key; })
+                .FirstOrDefault(delegate(string f)
+                {
+                    var known = Entries.FirstOrDefault(delegate(HashEntry e) { return string.Equals(e.path, f, StringComparison.OrdinalIgnoreCase); });
+                    return (known != null ? known.hash : HashOf(f)) == hash;
+                });
+            return Resolve(file);
+        }
+
+        public static string HashOf(string path)
         {
             try
             {
@@ -273,6 +295,162 @@ namespace BetterWallpaper
                     return Convert.ToBase64String(sha.ComputeHash(fs));
             }
             catch { return null; }
+        }
+    }
+
+    // A favorite. Before its image has been found, path is only a file name.
+    public class FavoriteFile
+    {
+        public string path { get; set; }
+        public long size { get; set; }
+        public long ticks { get; set; }
+        public string hash { get; set; }
+    }
+
+    // Remembers favorites by their contents, so they survive renaming and moving, and another
+    // image with the same file name does not become a favorite.
+    public class FavoriteStore
+    {
+        private static readonly StringComparer Cmp = StringComparer.OrdinalIgnoreCase;
+        private readonly Dictionary<string, string> _moved = new Dictionary<string, string>(Cmp);
+
+        public List<FavoriteFile> Files = new List<FavoriteFile>();
+        // The favorites that can be shown right now.
+        public HashSet<string> Images = new HashSet<string>(Cmp);
+
+        public static List<FavoriteFile> FromNames(IEnumerable<string> names)
+        {
+            return names.Where(delegate(string n) { return !string.IsNullOrEmpty(n); })
+                .Select(delegate(string n) { return new FavoriteFile { path = NameOf(n) }; }).ToList();
+        }
+
+        public static string NameOf(string path)
+        {
+            return path.Substring(path.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+        }
+
+        // Finds every favorite in the library again. True means there is something new to save.
+        public bool Update(DuplicateIndex index)
+        {
+            bool changed = false;
+            var kept = new List<FavoriteFile>();
+            Images = new HashSet<string>(Cmp);
+            _moved.Clear();
+            foreach (var f in Files)
+            {
+                if (f == null || string.IsNullOrEmpty(f.path)) { changed = true; continue; }
+                if (IsName(f))
+                {
+                    var found = index.Images.Where(delegate(string image) { return HasName(index, image, f.path); }).ToList();
+                    if (found.Count == 0) { kept.Add(f); continue; }
+                    changed = true;
+                    foreach (string image in found) if (Images.Add(image)) kept.Add(Hashed(image));
+                    continue;
+                }
+
+                var now = Find(f, index);
+                if (now != f) changed = true;
+                string shown = index.Resolve(now.path);
+                if (shown == null || Images.Add(shown)) kept.Add(now);
+                else changed = true;
+            }
+            Files = kept;
+            return changed;
+        }
+
+        // Where a file that was renamed or moved is now, or null. Only for bringing saved progress
+        // up to date after Update, because another image may use the old name from then on.
+        public string MovedTo(string path)
+        {
+            string image;
+            return path != null && _moved.TryGetValue(path, out image) ? image : null;
+        }
+
+        public void ForgetMoves()
+        {
+            _moved.Clear();
+        }
+
+        public void Add(string image)
+        {
+            if (Images.Add(image)) Files.Add(Hashed(image));
+        }
+
+        public void Remove(string image, DuplicateIndex index)
+        {
+            Images.Remove(image);
+            Files.RemoveAll(delegate(FavoriteFile f)
+            {
+                return IsName(f) ? HasName(index, image, f.path) : Cmp.Equals(index.Resolve(f.path), image);
+            });
+        }
+
+        // Replaces the favorites with the ones from a profile. An exact file is used when it is
+        // here, then the same contents, then the same file name. Returns how many were not found.
+        public int Import(IEnumerable<FavoriteFile> wanted, DuplicateIndex index, Func<string, bool> isUnavailable)
+        {
+            var all = wanted.Where(delegate(FavoriteFile f) { return f != null && !string.IsNullOrEmpty(f.path); }).ToList();
+            var covered = new HashSet<string>(all.Where(delegate(FavoriteFile f) { return !IsName(f); })
+                .Select(delegate(FavoriteFile f) { return NameOf(f.path); }), Cmp);
+            Files = all.Where(delegate(FavoriteFile f) { return !IsName(f) || !covered.Contains(f.path); }).ToList();
+            Update(index);
+            Files = Files.Select(delegate(FavoriteFile f)
+            {
+                return IsName(f) || index.Resolve(f.path) != null || isUnavailable(f.path) ? f : new FavoriteFile { path = NameOf(f.path) };
+            }).ToList();
+            Update(index);
+            return Files.RemoveAll(IsName) + Files.Count - Images.Count;
+        }
+
+        private FavoriteFile Find(FavoriteFile f, DuplicateIndex index)
+        {
+            string image;
+            if (index.HasFile(f.path))
+            {
+                var now = Describe(f.path);
+                if (f.hash != null && now.size == f.size && now.ticks == f.ticks) return f;
+                now.hash = DuplicateIndex.HashOf(f.path);
+                if (now.hash == null) return f;
+                // Another image may have taken its name. If not, the favorite itself was edited.
+                image = now.hash == f.hash ? null : index.FindContent(f.size, f.hash);
+                if (image == null) return now;
+                _moved[f.path] = image;
+                return Hashed(image);
+            }
+            image = index.Resolve(f.path) ?? index.FindContent(f.size, f.hash);
+            if (image == null) return f;
+            _moved[f.path] = image;
+            return Hashed(image);
+        }
+
+        private static bool IsName(FavoriteFile f)
+        {
+            return NameOf(f.path) == f.path;
+        }
+
+        private static bool HasName(DuplicateIndex index, string image, string name)
+        {
+            return index.Members(image).Any(delegate(string m) { return Cmp.Equals(NameOf(m), name); });
+        }
+
+        private static FavoriteFile Describe(string path)
+        {
+            var f = new FavoriteFile { path = path };
+            try
+            {
+                var fi = new FileInfo(path);
+                f.size = fi.Length;
+                f.ticks = fi.LastWriteTimeUtc.Ticks;
+            }
+            catch { }
+            return f;
+        }
+
+        private static FavoriteFile Hashed(string path)
+        {
+            var f = Describe(path);
+            f.hash = DuplicateIndex.HashOf(path);
+            return f;
         }
     }
 }
