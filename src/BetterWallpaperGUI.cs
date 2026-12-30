@@ -269,12 +269,13 @@ namespace BetterWallpaperGUI
         }
     }
 
-    // A word or an icon that can be pressed. The chosen one in a group is moonlit with a line under it.
+    // A word or an icon that can be pressed. It is lit up while it is chosen or on.
     internal class InkButton : Canvas
     {
         private bool _over, _down, _active;
         private string _glyph;
-        public bool Boxed;
+        // Boxed ones do something. Choice ones belong to a group where one is chosen.
+        public bool Boxed, Choice;
 
         public InkButton(string text, string glyph)
         {
@@ -288,7 +289,15 @@ namespace BetterWallpaperGUI
             Cursor = Cursors.Hand;
         }
 
-        public bool Active { get { return _active; } set { if (_active != value) { _active = value; Invalidate(); } } }
+        public bool Active { get { return _active; } set { if (_active != value) { _active = value; AccessibleDescription = value ? "Selected" : ""; Invalidate(); } } }
+
+        public void Say(string text)
+        {
+            if (Text == text) return;
+            Text = text;
+            AccessibleName = text;
+            Invalidate();
+        }
 
         public void SetGlyph(string glyph, string name)
         {
@@ -319,37 +328,30 @@ namespace BetterWallpaperGUI
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Color c = !Enabled ? Ink.Shade : _down || _active ? Ink.Moonlight : _over ? Ink.Text : _glyph != null || Boxed ? Ink.Text : Ink.Quiet;
+            Color c = _active ? Ink.Night : !Enabled ? Ink.Shade : _down ? Ink.Moonlight : _over || _glyph != null || Boxed ? Ink.Text : Ink.Quiet;
+            Color under = _active ? Ink.Moonlight : !Enabled ? (Boxed ? Ink.Raised : Ink.Night) : _down ? Ink.Shade : _over ? Ink.Line : Boxed || Choice ? Ink.Raised : Ink.Night;
             var g = e.Graphics;
-            if (Boxed)
-            {
-                using (var b = new SolidBrush(_over && Enabled ? Ink.Line : Ink.Raised)) g.FillRectangle(b, ClientRectangle);
-            }
             if (_glyph != null)
             {
-                if (_over && Enabled)
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var b = new SolidBrush(Ink.Raised)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
-                }
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(under)) g.FillEllipse(b, Ink.U(2), Ink.U(2), Width - Ink.U(4) - 1, Height - Ink.U(4) - 1);
                 float s = Ink.U(22);
                 Ink.Glyph(g, _glyph, new RectangleF((Width - s) / 2, (Height - s) / 2, s, s), c);
             }
             else
             {
+                using (var b = new SolidBrush(under)) g.FillRectangle(b, ClientRectangle);
                 Write(g, Text, Font, ClientRectangle, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-                if (_active)
-                    using (var b = new SolidBrush(Ink.Moonlight)) g.FillRectangle(b, Ink.U(8), Height - Ink.U(3), Width - Ink.U(16), Ink.U(2));
             }
             if (Focused && ShowFocusCues)
                 using (var p = new Pen(Ink.Quiet) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
     }
 
-    // On is a full moon and off is an empty ring.
+    // On is a lit track with the moon at the right. Off is an empty track with it at the left.
     internal sealed class MoonSwitch : Canvas
     {
-        private bool _on;
+        private bool _on, _over;
         public event EventHandler Switched;
 
         public MoonSwitch(string text)
@@ -376,6 +378,8 @@ namespace BetterWallpaperGUI
             base.OnClick(e);
         }
 
+        protected override void OnMouseEnter(EventArgs e) { _over = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _over = false; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { Focus(); base.OnMouseDown(e); }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
@@ -388,15 +392,20 @@ namespace BetterWallpaperGUI
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            float d = Ink.U(14);
-            var r = new RectangleF(Ink.U(1), (Height - d) / 2, d, d);
-            if (_on) Ink.Moon(g, r, 1, false, Ink.Moonlight, Ink.Moonlight);
-            else
+            float h = Ink.U(18), w = Ink.U(34), gap = Ink.U(3), d = h - 2 * gap, y = (Height - h) / 2f;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var track = new GraphicsPath())
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                using (var p = new Pen(Ink.Quiet, 1.4f * Ink.Scale)) g.DrawEllipse(p, r);
+                track.AddArc(1, y, h, h, 90, 180);
+                track.AddArc(1 + w - h, y, h, h, 270, 180);
+                track.CloseFigure();
+                if (_on || _over)
+                    using (var b = new SolidBrush(_on ? Ink.Moonlight : Ink.Line)) g.FillPath(b, track);
+                using (var p = new Pen(_on ? Ink.Moonlight : Ink.Quiet, 1.4f * Ink.Scale)) g.DrawPath(p, track);
             }
-            Write(g, Text, Font, new Rectangle(Ink.U(26), 0, Width - Ink.U(26), Height), _on ? Ink.Text : Ink.Quiet, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            using (var b = new SolidBrush(_on ? Ink.Night : Ink.Quiet)) g.FillEllipse(b, 1 + (_on ? w - gap - d : gap), y + gap, d, d);
+            g.SmoothingMode = SmoothingMode.None;
+            Write(g, Text, Font, new Rectangle(Ink.U(46), 0, Width - Ink.U(46), Height), _on || _over ? Ink.Text : Ink.Quiet, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             if (Focused && ShowFocusCues)
                 using (var p = new Pen(Ink.Quiet) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
@@ -1087,6 +1096,7 @@ namespace BetterWallpaperGUI
                     for (int k = 0; k < 4; k++) _filters[k].Active = keys[k] == key;
                     FindMatches();
                 });
+                _filters[i].Choice = true;
             }
             _filters[0].Active = true;
             _wallCount = Label(_librarySide, "", _small, Ink.Quiet, TextFormatFlags.WordBreak);
@@ -1099,6 +1109,7 @@ namespace BetterWallpaperGUI
             {
                 int index = i;
                 list[i] = Word(_settings, names[i], delegate { choose(index); });
+                list[i].Choice = true;
             }
             return list;
         }
@@ -1202,13 +1213,17 @@ namespace BetterWallpaperGUI
             _preview.SetBounds(pad, y, inner, inner * 9 / 16); y = _preview.Bottom + Ink.U(14);
             _cellName.SetBounds(pad, y, inner, Ink.U(24)); y += Ink.U(26);
             _cellInfo.SetBounds(pad, y, inner, Ink.U(20)); y += Ink.U(32);
-            _showNow.Location = new Point(pad, y);
-            _playNext.Location = new Point(_showNow.Right + Ink.U(8), y);
-            _cellHeart.Location = new Point(_playNext.Right + Ink.U(6), y - Ink.U(4)); y += Ink.U(64);
+            int half = (inner - _cellHeart.Width - Ink.U(14)) / 2;
+            _showNow.SetBounds(pad, y, half, _showNow.Height);
+            _playNext.SetBounds(_showNow.Right + Ink.U(8), y, half, _playNext.Height);
+            _cellHeart.Location = new Point(side - pad - _cellHeart.Width + Ink.U(2), y - Ink.U(4)); y += Ink.U(64);
             _search.SetBounds(pad, y, inner, _search.PreferredHeight); y = _search.Bottom + Ink.U(5);
             _searchLine.SetBounds(pad, y, inner, Math.Max(1, Ink.U(1))); y += Ink.U(12);
-            int x = pad - Ink.U(8);
-            foreach (var b in _filters) { b.Location = new Point(x, y); x += b.Width; }
+            // The filters share the full width, each with the same room around its word.
+            int x = pad, gap = Ink.U(4);
+            var words = _filters.Select(delegate(InkButton b) { return TextRenderer.MeasureText(b.Text, b.Font, Size.Empty, TextFormatFlags.NoPadding).Width; }).ToArray();
+            int room = (inner - 3 * gap - words.Sum()) / 4;
+            for (int i = 0; i < 4; i++) { _filters[i].SetBounds(x, y, words[i] + room, _filters[i].Height); x = _filters[i].Right + gap; }
             _wallCount.SetBounds(pad, y + Ink.U(44), inner, Ink.U(60));
         }
 
@@ -1249,8 +1264,7 @@ namespace BetterWallpaperGUI
 
         private static void RowOf(InkButton[] row, int count, int x, int y, int width)
         {
-            x -= Ink.U(8);
-            for (int i = 0; i < count; i++) { row[i].Location = new Point(x, y); x += row[i].Width; }
+            for (int i = 0; i < count; i++) { row[i].Location = new Point(x, y); x += row[i].Width + Ink.U(4); }
         }
 
         private void ArrangeFolders()
@@ -1315,6 +1329,8 @@ namespace BetterWallpaperGUI
             _full.Set(total == 0 ? "" : shown >= total ? "full moon" : days <= 1 ? "full moon within a day" : "full moon in about " + days + " days");
             _countdown.Set(total == 0 ? "" : paused ? "Paused" : "Next in " + Clock(Int("remainingSeconds")));
             _previous.Enabled = Int("historyCount") > 0;
+            _pause.Active = paused;
+            _heart.Active = favorite;
             SetGlyph(_pause, paused ? "play" : "pause", paused ? "Resume" : "Pause");
             SetGlyph(_heart, favorite ? "heart-full" : "heart", favorite ? "Remove from favorites" : "Add to favorites");
 
@@ -1335,6 +1351,7 @@ namespace BetterWallpaperGUI
             var problems = (data["problems"] as ArrayList ?? new ArrayList()).Cast<object>().Select(Convert.ToString).ToList();
             _problems.Set(string.Join("\n", problems.Take(4).ToArray()) + (problems.Count > 4 ? "\nand " + (problems.Count - 4) + " more" : ""));
             if (_view == "settings") _pace.Set(Convert.ToString(data["timingMode"]) == "days" ? "days, one every " + Pace(Int("intervalSeconds")) : "days");
+            if (_view == "library") PointedChanged();
             if (_view == "library" && LibraryStamp() != _libraryStamp) LoadLibrary();
         }
 
@@ -1429,9 +1446,17 @@ namespace BetterWallpaperGUI
             _cellInfo.Set(c == null ? "" : c.Folder + ", " + (c.Current ? "on your desktop" : c.Shown ? "shown this cycle" : "not shown yet"));
             // The buttons always act on the selected cell, so they step back while another is pointed at.
             bool same = c != null && c == _wall.Selected;
-            _showNow.Enabled = _playNext.Enabled = same && !c.Current;
+            bool current = c != null && c.Current;
+            bool next = c != null && !current && _status != null && string.Equals(_status["nextWallpaper"] as string, c.Path, StringComparison.OrdinalIgnoreCase);
+            _showNow.Enabled = same && !current;
+            _playNext.Enabled = same && !current && !next;
+            _showNow.Active = current;
+            _playNext.Active = next;
+            _showNow.Say(current ? "On now" : "Show now");
+            _playNext.Say(next ? "Plays next" : "Play next");
             _cellHeart.Enabled = same;
             bool fav = c != null && c.Favorite;
+            _cellHeart.Active = fav;
             SetGlyph(_cellHeart, fav ? "heart-full" : "heart", fav ? "Remove from favorites" : "Add to favorites");
         }
 
@@ -1505,6 +1530,8 @@ namespace BetterWallpaperGUI
                 _minutes.Text = isFixed && !preset ? Math.Round(seconds / 60.0, 1).ToString(CultureInfo.CurrentCulture) : "";
                 _minutes.Tag = _minutes.Text;
                 _minutes.ForeColor = Ink.Moonlight;
+                _minutesLine.BackColor = _minutes.Text != "" ? Ink.Moonlight : Ink.Shade;
+                _minutesWord.Color = _minutes.Text != "" ? Ink.Moonlight : Ink.Quiet;
                 int boost = Convert.ToInt32(Get(cfg, "favoriteBoostMultiplier", 3));
                 for (int i = 0; i < 3; i++) _boosts[i].Active = boost == i + 2;
                 string fit = Convert.ToString(Get(cfg, "fitMode", "fill")).ToLowerInvariant();

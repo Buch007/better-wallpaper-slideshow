@@ -56,11 +56,11 @@ try {
     Push (Get-Part "_previous")
     Test-That "previous" (Wait-For { (Get-Status)["currentWallpaper"] -eq $first })
     Push (Get-Part "_pause")
-    Test-That "pause" (Wait-For { (Get-Part "_countdown").Text -eq "Paused" -and (Get-Part "_pause").AccessibleName -eq "Resume" })
+    Test-That "pause" (Wait-For { (Get-Part "_countdown").Text -eq "Paused" -and (Get-Part "_pause").AccessibleName -eq "Resume" -and (Get-Part "_pause").Active })
     Push (Get-Part "_pause")
-    Test-That "resume" (Wait-For { (Get-Part "_countdown").Text -like "Next in*" }) (Get-Part "_countdown").Text
+    Test-That "resume" (Wait-For { (Get-Part "_countdown").Text -like "Next in*" -and -not (Get-Part "_pause").Active }) (Get-Part "_countdown").Text
     Push (Get-Part "_heart")
-    Test-That "favorite" (Wait-For { (Get-Part "_heart").AccessibleName -eq "Remove from favorites" })
+    Test-That "favorite" (Wait-For { (Get-Part "_heart").AccessibleName -eq "Remove from favorites" -and (Get-Part "_heart").Active })
     $third = (Get-Part "_nextViews")[2]; $want = $third.PicturePath
     Push $third
     Test-That "click a coming image to play it next" (Wait-For { (Get-Part "_nextViews")[0].PicturePath -eq $want })
@@ -84,11 +84,17 @@ try {
     $index = $wall.Cells.FindIndex([Predicate[object]] { param($c) -not $c.Shown })
     $wall.GetType().GetMethod("Point", $flags).Invoke($wall, @([int]$index, [int]$index)) | Out-Null
     $path = $wall.Selected.Path
+    Test-That "nothing is lit for an image that is not in use" (-not (Get-Part "_showNow").Active -and -not (Get-Part "_playNext").Active -and -not (Get-Part "_cellHeart").Active)
+    Push (Get-Part "_playNext")
+    Test-That "play next shows that it worked" (Wait-For { (Get-Status)["nextWallpaper"] -eq $path -and (Get-Part "_playNext").Active -and (Get-Part "_playNext").Text -eq "Plays next" })
     Push (Get-Part "_showNow")
     Test-That "show now" (Wait-For { (Get-Status)["currentWallpaper"] -eq $path })
     Test-That "its cell lights up" (Wait-For { $wall.Selected.Path -eq $path -and $wall.Selected.Shown -and $wall.Selected.Current })
+    Test-That "show now shows that it worked" ((Get-Part "_showNow").Active -and (Get-Part "_showNow").Text -eq "On now" -and (Get-Part "_playNext").Text -eq "Play next")
     Push (Get-Part "_cellHeart")
-    Test-That "favorite from the wall" (Wait-For { $wall.Selected.Favorite })
+    Test-That "favorite from the wall" (Wait-For { $wall.Selected.Favorite -and (Get-Part "_cellHeart").Active })
+    $f = Get-Part "_filters"
+    Test-That "filters do not overlap and fit" (@(0..2 | Where-Object { $f[$_].Right -ge $f[$_ + 1].Left }).Count -eq 0 -and $f[3].Right -le (Get-Part "_librarySide").Width - 20)
     (Get-Part "_search").Text = "pic1"
     Test-That "search dims the rest" (Wait-For { @($wall.Cells | Where-Object { $_.Match }).Count -eq 11 }) (Get-Part "_wallCount").Text
     (Get-Part "_search").Text = ""
@@ -103,8 +109,9 @@ try {
     $coffee = Get-Part "_coffee"; $side = Get-Part "_settingsSide"
     $url = $script:type.GetField("CoffeeUrl", [Reflection.BindingFlags]"NonPublic,Static").GetValue($null)
     Test-That "coffee link is at the bottom right" ($coffee.Visible -and $url -eq "https://buymeacoffee.com/buch" -and $coffee.Bottom -gt $side.Height - 30 -and $coffee.Right -gt $side.Width - 30 -and (Get-Part "_author").Right -le $coffee.Left)
+    Test-That "a switch says on or off" ((Get-Part "_boot").AccessibleDescription -eq "On" -and (Get-Part "_battery").AccessibleDescription -eq "Off")
     Push (Get-Part "_days")[3]
-    Test-That "60 days" (Wait-For { (Get-Status)["targetDays"] -eq 60 -and (Get-Part "_days")[3].Active })
+    Test-That "60 days" (Wait-For { (Get-Status)["targetDays"] -eq 60 -and (Get-Part "_days")[3].Active -and (Get-Part "_days")[3].AccessibleDescription -eq "Selected" })
     Push (Get-Part "_fixed")[1]
     Test-That "15 minutes" (Wait-For { (Get-Status)["intervalSeconds"] -eq 900 -and (Get-Part "_fixed")[1].Active -and -not (Get-Part "_days")[3].Active })
     (Get-Part "_minutes").Text = "abc"
