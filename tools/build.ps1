@@ -15,7 +15,7 @@ function Build([string]$out, [string[]]$more) {
 
 try {
     Build "$temp\BetterWallpaperGUI.exe" "$src\BetterWallpaperGUI.cs", "$src\SafeStorage.cs", "$src\MoonArt.cs"
-    Build "$temp\BetterWallpaperService.exe" "$src\BetterWallpaperService.cs", "$src\CycleEngine.cs", "$src\SafeStorage.cs", "$src\MoonArt.cs"
+    Build "$temp\BetterWallpaperService.exe" "$src\BetterWallpaperService.cs", "$src\CycleEngine.cs", "$src\DailyPhoto.cs", "$src\SafeStorage.cs", "$src\MoonArt.cs"
     Build "$root\BetterWallpaper-Setup.exe" /r:Microsoft.CSharp.dll, "$src\Setup.cs", "$src\MoonArt.cs",
         "/resource:$temp\BetterWallpaperGUI.exe,BetterWallpaperGUI.exe",
         "/resource:$temp\BetterWallpaperService.exe,BetterWallpaperService.exe",

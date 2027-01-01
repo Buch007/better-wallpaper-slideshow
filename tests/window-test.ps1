@@ -1,6 +1,7 @@
 # Opens the main window off screen on a small made-up library and presses its controls.
 # It never changes the desktop, the installed app or its data. Takes about 30 seconds.
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\fake-bing.ps1"
 $root = Split-Path -Parent $PSScriptRoot
 $work = Join-Path ([IO.Path]::GetTempPath()) ("bw-window-" + [guid]::NewGuid().ToString("N"))
 $script:failed = 0
@@ -26,8 +27,10 @@ function Read-State { [IO.File]::ReadAllText("$work\data\cycle-state.json") | Co
 function Read-Config { [IO.File]::ReadAllText("$work\data\config.json") | ConvertFrom-Json }
 
 $proc = $null
+$bing = New-Object FakeBing
 try {
-    & $csc /nologo /target:winexe "/out:$work\app\BetterWallpaperService.exe" $refs "$root\src\BetterWallpaperService.cs" "$root\src\CycleEngine.cs" "$root\src\SafeStorage.cs" "$root\src\MoonArt.cs"
+    [IO.File]::WriteAllText("$work\data\daily-feed.txt", [FakeBing]::Url)
+    & $csc /nologo /target:winexe "/out:$work\app\BetterWallpaperService.exe" $refs "$root\src\BetterWallpaperService.cs" "$root\src\CycleEngine.cs" "$root\src\DailyPhoto.cs" "$root\src\SafeStorage.cs" "$root\src\MoonArt.cs"
     if ($LASTEXITCODE -ne 0) { throw "The background app did not compile." }
     & $csc /nologo /target:winexe "/out:$work\app\BetterWallpaperGUI.exe" $refs "$root\src\BetterWallpaperGUI.cs" "$root\src\MoonArt.cs" "$root\src\SafeStorage.cs"
     if ($LASTEXITCODE -ne 0) { throw "The window did not compile." }
@@ -145,6 +148,28 @@ try {
     Rename-Item "$work\lib\away" "two"
     Test-That "settings kept both folders and favorites" ((Read-Config).folders.Count -eq 2 -and (Read-Config).favorites.Count -eq 2)
 
+    Write-Host "-- Bing photo of the day"
+    $parts = "_dailyModes", "_dailyKeeps" | ForEach-Object { (Get-Part $_)[0] }
+    Test-That "off, with its choices out of the way" (-not (Get-Part "_dailyOn").On -and -not ($parts | Where-Object { $_.Visible }) -and -not (Get-Part "_dailyShow").Visible)
+    Push (Get-Part "_dailyOn")
+    Test-That "switched on, first each day, deleted after" ((Read-Config).dailyPhoto -and (Get-Part "_dailyModes")[0].Active -and (Get-Part "_dailyKeeps")[0].Active -and (Get-Part "_dailyModes")[0].Visible)
+    Test-That "its details are shown" (Wait-For { (Get-Part "_dailyText").Text -like "First photo*" }) (Get-Part "_dailyText").Text
+    Test-That "the button says it is up" (Wait-For { (Get-Part "_dailyShow").Active -and (Get-Part "_dailyShow").Text -eq "On now" })
+    Show-View "now"
+    Test-That "Now shows it with its photographer" (Wait-For { (Get-Part "_picture").Title -eq "First photo" -and (Get-Part "_picture").Subtitle -like "*Some One/Agency*" })
+    Test-That "save takes the place of the heart" ((Get-Part "_save").Visible -and -not (Get-Part "_heart").Visible)
+    Push (Get-Part "_save")
+    Test-That "save lights up" (Wait-For { (Get-Part "_save").Active })
+    Push (Get-Part "_next")
+    Test-That "next brings back your images and the heart" (Wait-For { (Get-Part "_heart").Visible -and -not (Get-Part "_save").Visible -and (Get-Part "_picture").Title -ne "First photo" })
+    Show-View "settings"
+    Push (Get-Part "_dailyModes")[1]
+    Test-That "all day puts it back up" (Wait-For { (Get-Part "_dailyModes")[1].Active -and (Get-Part "_dailyShow").Active -and (Get-Part "_countdown").Text -eq "Bing photo, all day" })
+    Push (Get-Part "_dailyKeeps")[1]
+    Test-That "keep is saved" (Wait-For { (Get-Part "_dailyKeeps")[1].Active -and (Read-Config).dailyPhotoKeep })
+    Push (Get-Part "_dailyOn")
+    Test-That "switched off again" (Wait-For { -not (Get-Part "_dailyModes")[0].Visible -and -not (Get-Status)["daily"]["showing"] })
+
     Write-Host "-- Background app stopped"
     $proc.Kill(); $proc.WaitForExit()
     Show-View "now"
@@ -152,6 +177,7 @@ try {
     $form.Close(); $form.Dispose()
 }
 finally {
+    $bing.Stop()
     if ($proc -and -not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }

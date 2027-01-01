@@ -42,7 +42,7 @@ function New-Picture([string]$path, [int]$n) {
 try {
     Add-Type -AssemblyName System.Drawing
     $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    & $csc /nologo /target:winexe "/out:$work\app\BetterWallpaperService.exe" /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "$root\src\BetterWallpaperService.cs" "$root\src\CycleEngine.cs" "$root\src\SafeStorage.cs" "$root\src\MoonArt.cs"
+    & $csc /nologo /target:winexe "/out:$work\app\BetterWallpaperService.exe" /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "$root\src\BetterWallpaperService.cs" "$root\src\CycleEngine.cs" "$root\src\DailyPhoto.cs" "$root\src\SafeStorage.cs" "$root\src\MoonArt.cs"
     if ($LASTEXITCODE -ne 0) { throw "Did not compile." }
 
     if (Test-Path "$live\cycle-state.json") {

@@ -861,7 +861,7 @@ namespace BetterWallpaperGUI
         private PictureView _picture;
         private MoonView _moon;
         private Words _count, _full, _countdown, _nextWords;
-        private InkButton _previous, _pause, _next, _heart, _start;
+        private InkButton _previous, _pause, _next, _heart, _save, _start;
         private NextView[] _nextViews;
         private ToolStripDropDown _large;
         // Library
@@ -882,6 +882,11 @@ namespace BetterWallpaperGUI
         private InkButton _coffee;
         private MoonSwitch _boot, _auto, _repeat, _battery;
         private List<Control> _optionControls;
+        private DarkPanel _daily;
+        private MoonSwitch _dailyOn;
+        private InkButton[] _dailyModes, _dailyKeeps;
+        private InkButton _dailyShow, _dailySave;
+        private Words _dailyHead, _dailyMore, _dailyText;
 
         // testDataDir connects to a background app started with --test-data.
         public MainForm(string testDataDir)
@@ -1007,6 +1012,8 @@ namespace BetterWallpaperGUI
             _pause = GlyphButton(_nowSide, "pause", "Pause", delegate { Refresh("/pause"); });
             _next = GlyphButton(_nowSide, "next", "Next wallpaper", delegate { Refresh("/next"); });
             _heart = GlyphButton(_nowSide, "heart", "Add to favorites", delegate { Refresh("/favorite"); });
+            _save = GlyphButton(_nowSide, "save", "Keep this photo", delegate { Refresh("/daily-save"); });
+            _save.Visible = false;
             _nextWords = Label(_nowSide, "Next up", _small, Ink.Quiet, TextFormatFlags.SingleLine);
             _nextViews = new NextView[3];
             for (int i = 0; i < 3; i++)
@@ -1102,13 +1109,15 @@ namespace BetterWallpaperGUI
             _wallCount = Label(_librarySide, "", _small, Ink.Quiet, TextFormatFlags.WordBreak);
         }
 
-        private InkButton[] Choices(string[] names, Action<int> choose)
+        private InkButton[] Choices(string[] names, Action<int> choose) { return Choices(_settings, names, choose); }
+
+        private InkButton[] Choices(Control parent, string[] names, Action<int> choose)
         {
             var list = new InkButton[names.Length];
             for (int i = 0; i < names.Length; i++)
             {
                 int index = i;
-                list[i] = Word(_settings, names[i], delegate { choose(index); });
+                list[i] = Word(parent, names[i], delegate { choose(index); });
                 list[i].Choice = true;
             }
             return list;
@@ -1126,6 +1135,7 @@ namespace BetterWallpaperGUI
             _settings = Put(this, new DarkPanel { AutoScroll = true });
             _folders = Put(_settings, new DarkPanel());
             _optionControls = new List<Control>();
+            BuildDaily();
 
             _optionControls.Add(Label(_settings, "Show everything in", _head, Ink.Text, TextFormatFlags.SingleLine));
             _days = Choices(DayChoices.Select(delegate(int d) { return d.ToString(); }).ToArray(), delegate(int i) { SaveTiming("days", "targetDays", DayChoices[i]); });
@@ -1155,6 +1165,63 @@ namespace BetterWallpaperGUI
             _coffee.Font = _small;
             _coffee.Fit();
             _tips.SetToolTip(_coffee, "Opens buymeacoffee.com/buch in your browser");
+        }
+
+        private void BuildDaily()
+        {
+            _daily = Put(_settings, new DarkPanel());
+            _dailyHead = Label(_daily, "Bing photo of the day", _head, Ink.Text, TextFormatFlags.SingleLine);
+            _dailyOn = Put(_daily, new MoonSwitch("Show a new photo every day") { Font = _normal });
+            _dailyOn.Switched += delegate { SaveSettings(delegate(Dictionary<string, object> c) { c["dailyPhoto"] = _dailyOn.On; }); };
+            _dailyModes = Choices(_daily, new[] { "First each day", "All day" }, delegate(int i) { SaveSettings(delegate(Dictionary<string, object> c) { c["dailyPhotoMode"] = i == 1 ? "day" : "first"; }); });
+            _tips.SetToolTip(_dailyModes[0], "Shows it for one turn, then your own images go on");
+            _tips.SetToolTip(_dailyModes[1], "Keeps it up until the next photo. Your own images wait.");
+            _dailyMore = Label(_daily, "when the day ends", _small, Ink.Quiet, TextFormatFlags.SingleLine);
+            _dailyKeeps = Choices(_daily, new[] { "Delete it", "Keep it" }, delegate(int i) { SaveSettings(delegate(Dictionary<string, object> c) { c["dailyPhotoKeep"] = i == 1; }); });
+            _dailyText = Label(_daily, "", _small, Ink.Quiet, TextFormatFlags.WordBreak);
+            _dailyShow = Box(_daily, "Show now", delegate { Refresh("/daily-show"); });
+            _dailySave = Box(_daily, "Keep this one", delegate { Refresh("/daily-save"); });
+            _dailyShow.Width = _dailySave.Width = Math.Max(_dailyShow.Width, _dailySave.Width);
+        }
+
+        private void ArrangeDaily(int x, int y, int width)
+        {
+            bool on = _dailyOn.On;
+            foreach (var c in _dailyModes.Concat(_dailyKeeps).Concat(new[] { _dailyShow, _dailySave }).Cast<Control>().Concat(new Control[] { _dailyMore, _dailyText })) c.Visible = on;
+            _dailyHead.SetBounds(0, 0, width, Ink.U(28));
+            _dailyOn.SetBounds(0, Ink.U(36), width, Ink.U(28));
+            RowOf(_dailyModes, 2, 0, Ink.U(74), width);
+            _dailyMore.SetBounds(0, Ink.U(114), width, Ink.U(18));
+            RowOf(_dailyKeeps, 2, 0, Ink.U(136), width);
+            _dailyText.SetBounds(0, Ink.U(178), width, Ink.U(38));
+            _dailyShow.Location = new Point(0, Ink.U(222));
+            _dailySave.Location = new Point(_dailyShow.Right + Ink.U(8), _dailyShow.Top);
+            _daily.SetBounds(x, y, width, Ink.U(on ? 262 : 68));
+        }
+
+        private object Daily(string key)
+        {
+            var d = _status == null || !_status.ContainsKey("daily") ? null : _status["daily"] as Dictionary<string, object>;
+            return d == null ? null : Get(d, key, null);
+        }
+
+        private bool DailyIs(string key) { return Convert.ToBoolean(Daily(key) ?? false); }
+
+        private void ShowDaily()
+        {
+            bool up = DailyIs("showing"), ready = DailyIs("ready"), saved = DailyIs("saved");
+            string credit = Convert.ToString(Daily("credit")), problem = Convert.ToString(Daily("problem"));
+            _dailyText.Color = problem != "" ? Ink.Warning : Ink.Quiet;
+            _dailyText.Set(problem != "" ? problem : !ready ? "Getting today's photo"
+                : Daily("title") + ". " + Daily("place") + (credit == "" ? "" : ", \u00a9 " + credit));
+            _dailyShow.Enabled = !up; _dailyShow.Active = up;
+            _dailyShow.Say(up ? "On now" : "Show now");
+            _dailySave.Enabled = ready && !saved; _dailySave.Active = saved;
+            _dailySave.Say(saved ? "Kept" : "Keep this one");
+            _tips.SetToolTip(_dailySave, "Saves it in " + Daily("folder"));
+            _save.Active = saved;
+            _save.Enabled = !saved;
+            SetGlyph(_save, "save", saved ? "Kept in " + Daily("folder") : "Keep this photo");
         }
 
         // ---- arranging ----
@@ -1204,6 +1271,7 @@ namespace BetterWallpaperGUI
             var row = new[] { _previous, _pause, _next, _heart };
             int bx = (side - row.Length * _pause.Width - 3 * Ink.U(8)) / 2;
             foreach (var b in row) { b.Location = new Point(bx, y); bx += b.Width + Ink.U(8); }
+            _save.Location = _heart.Location;
             _start.Location = new Point((side - _start.Width) / 2, y);
         }
 
@@ -1235,7 +1303,9 @@ namespace BetterWallpaperGUI
             int col = twoColumns ? (stage - bar - 3 * pad) / 2 : stage - bar - 2 * pad;
             _folders.SetBounds(pad, pad, col, _folders.Height);
             ArrangeFolders();
-            int left = twoColumns ? 2 * pad + col : pad, y = twoColumns ? pad : _folders.Bottom + pad;
+            int left = twoColumns ? 2 * pad + col : pad, y = pad;
+            ArrangeDaily(pad, _folders.Bottom + Ink.U(twoColumns ? 12 : 20), col);
+            if (!twoColumns) y = _daily.Bottom + pad;
 
             _optionControls[0].SetBounds(left, y, col, Ink.U(28)); y += Ink.U(34);
             RowOf(_days, 5, left, y, col);
@@ -1312,7 +1382,10 @@ namespace BetterWallpaperGUI
             if (IsDisposed) return;
             bool here = data != null && data.ContainsKey("totalCount");
             _start.Visible = !here;
-            foreach (var b in new[] { _previous, _pause, _next, _heart }) b.Visible = here;
+            bool daily = here && Convert.ToBoolean(Get((Dictionary<string, object>)data["daily"], "showing", false));
+            foreach (var b in new[] { _previous, _pause, _next }) b.Visible = here;
+            _heart.Visible = here && !daily;
+            _save.Visible = daily;
             if (!here)
             {
                 _countdown.Set("The background app is not running");
@@ -1323,12 +1396,16 @@ namespace BetterWallpaperGUI
             bool paused = Convert.ToBoolean(data["isPaused"]), favorite = Convert.ToBoolean(data["isFavorite"]);
             string current = data["currentWallpaper"] as string;
 
-            _picture.ShowPicture(current, NameOf(current), FolderOf(current));
+            ShowDaily();
+            string credit = Convert.ToString(Daily("credit"));
+            if (daily) _picture.ShowPicture(current, Convert.ToString(Daily("title")), "Bing, " + Daily("place") + (credit == "" ? "" : ", \u00a9 " + credit));
+            else _picture.ShowPicture(current, NameOf(current), FolderOf(current));
             _moon.Set(total > 0 ? shown / (double)total : 0, paused, shown + " of " + total + " shown");
             _count.Set(shown + " of " + total);
-            _full.Set(total == 0 ? "" : shown >= total ? "full moon" : days <= 1 ? "full moon within a day" : "full moon in about " + days + " days");
-            _countdown.Set(total == 0 ? "" : paused ? "Paused" : "Next in " + Clock(Int("remainingSeconds")));
-            _previous.Enabled = Int("historyCount") > 0;
+            bool waits = daily && DailyIs("allDay");
+            _full.Set(waits ? "your own images are waiting" : total == 0 ? "" : shown >= total ? "full moon" : days <= 1 ? "full moon within a day" : "full moon in about " + days + " days");
+            _countdown.Set(total == 0 ? "" : paused ? "Paused" : waits ? "Bing photo, all day" : "Next in " + Clock(Int("remainingSeconds")));
+            _previous.Enabled = Int("historyCount") > 0 || daily;
             _pause.Active = paused;
             _heart.Active = favorite;
             SetGlyph(_pause, paused ? "play" : "pause", paused ? "Resume" : "Pause");
@@ -1540,6 +1617,11 @@ namespace BetterWallpaperGUI
                 _auto.On = Convert.ToBoolean(Get(cfg, "autoScanNewFiles", true));
                 _repeat.On = Convert.ToBoolean(Get(cfg, "avoidConsecutiveDuplicates", true));
                 _battery.On = Convert.ToBoolean(Get(cfg, "pauseOnBattery", false));
+                _dailyOn.On = Convert.ToBoolean(Get(cfg, "dailyPhoto", false));
+                bool allDay = Convert.ToString(Get(cfg, "dailyPhotoMode", "first")) == "day", keep = Convert.ToBoolean(Get(cfg, "dailyPhotoKeep", false));
+                _dailyModes[0].Active = !allDay; _dailyModes[1].Active = allDay;
+                _dailyKeeps[0].Active = !keep; _dailyKeeps[1].Active = keep;
+                if (_dailyModes[0].Visible != _dailyOn.On) ArrangeSettings(ClientSize.Width - Ink.U(SideWidth));
                 ShowFolders(Get(cfg, "folders", new ArrayList()) as ArrayList ?? new ArrayList());
             }
             finally { _loading = false; }

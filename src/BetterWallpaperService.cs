@@ -47,6 +47,10 @@ namespace BetterWallpaper
         public bool autoScanNewFiles { get; set; }
         public bool pauseOnBattery { get; set; }
         public bool avoidConsecutiveDuplicates { get; set; }
+        // The Bing photo of the day. "first" shows it for one turn, "day" until the next one.
+        public bool dailyPhoto { get; set; }
+        public string dailyPhotoMode { get; set; }
+        public bool dailyPhotoKeep { get; set; }
         public List<FolderConfig> folders { get; set; }
         // File names, kept for older versions. favoriteFiles is the real list.
         public List<string> favorites { get; set; }
@@ -63,6 +67,7 @@ namespace BetterWallpaper
             autoScanNewFiles = true;
             pauseOnBattery = false;
             avoidConsecutiveDuplicates = true;
+            dailyPhotoMode = "first";
             folders = new List<FolderConfig>();
             favorites = new List<string>();
         }
@@ -94,6 +99,12 @@ namespace BetterWallpaper
         private readonly List<string> _notices = new List<string>();
         private string _saveProblem;
         private bool _fileMissing;
+
+        private DailyPhoto _daily = new DailyPhoto();
+        private readonly string _dailyPath, _dailyCache, _dailyKept, _dailyServer;
+        private DateTime _dailyNextUtc = DateTime.MinValue;
+        private int _dailyBusy, _dailyFailures;
+        private string _dailyProblem;
 
         private readonly List<FileSystemWatcher> _watchers = new List<FileSystemWatcher>();
         private readonly HashSet<string> _changedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -128,6 +139,17 @@ namespace BetterWallpaper
             _configPath = Path.Combine(_dataDir, "config.json");
             _statePath = Path.Combine(_dataDir, "cycle-state.json");
             _indexPath = Path.Combine(_dataDir, "duplicate-index.json");
+            _dailyPath = Path.Combine(_dataDir, "daily-photo.json");
+            _dailyCache = Path.Combine(_dataDir, "daily-photo");
+            _dailyKept = _testMode ? Path.Combine(_dataDir, "saved-photos")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Bing Wallpapers");
+            _dailyServer = DailyPhotos.Bing;
+            if (_testMode)
+            {
+                // Tests only go online when this file says where.
+                string feed = Path.Combine(_dataDir, "daily-feed.txt");
+                _dailyServer = File.Exists(feed) ? File.ReadAllText(feed).Trim() : null;
+            }
             _rescanTimer = new System.Threading.Timer(delegate { RescanAfterChanges(); });
 
             bool upgrading = BackupBeforeUpgrade();
@@ -135,6 +157,7 @@ namespace BetterWallpaper
             LoadState();
             _engine = new CycleEngine(_state, new Random());
             if (upgrading) SaveConfig();
+            LoadDaily();
 
             Rescan(false);
             if (_state.intervalInUse <= 0)
@@ -303,6 +326,7 @@ namespace BetterWallpaper
             cfg.intervalSeconds = Math.Max(5, Math.Min(86400, cfg.intervalSeconds));
             cfg.favoriteBoostMultiplier = Math.Max(1, Math.Min(4, cfg.favoriteBoostMultiplier));
             if (cfg.timingMode != "fixed") cfg.timingMode = "days";
+            if (cfg.dailyPhotoMode != "day") cfg.dailyPhotoMode = "first";
             if (!TargetDayChoices.Contains(cfg.targetDays)) cfg.targetDays = 30;
 
             if (result == LoadResult.FromBackup)
@@ -450,7 +474,7 @@ namespace BetterWallpaper
                     && (string.IsNullOrEmpty(current) || (_index.Resolve(current) == null && _scan.IsSwitchedOff(current)));
                 SaveState();
             }
-            if (needImage) NextWallpaper();
+            if (needImage) Advance();
         }
 
         private void RescanAfterChanges()
@@ -565,7 +589,7 @@ namespace BetterWallpaper
         private void ApplyCurrentWallpaper()
         {
             string path;
-            lock (_syncLock) { path = _state.currentWallpaperPath; }
+            lock (_syncLock) { path = OnDesktop; }
             if (_testMode || string.IsNullOrEmpty(path) || !File.Exists(path)) return;
 
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Desktop", true))
@@ -596,6 +620,14 @@ namespace BetterWallpaper
 
         public void NextWallpaper()
         {
+            bool dismissed;
+            lock (_syncLock) { dismissed = DismissDaily(); }
+            if (!Advance() && dismissed) ApplyCurrentWallpaper();
+        }
+
+        // Moves the slideshow on. It can do this behind the photo of the day.
+        private bool Advance()
+        {
             bool changed = false;
             lock (_syncLock)
             {
@@ -611,13 +643,15 @@ namespace BetterWallpaper
                 SaveState();
             }
             if (changed) ApplyCurrentWallpaper();
+            return changed;
         }
 
         public void PreviousWallpaper()
         {
             lock (_syncLock)
             {
-                if (!_engine.Previous()) return;
+                // The image from before the photo of the day is still the current one.
+                if (!DismissDaily() && !_engine.Previous()) return;
                 RestartCountdown();
                 SaveState();
             }
@@ -638,6 +672,7 @@ namespace BetterWallpaper
             lock (_syncLock)
             {
                 if (!_engine.SetActive(path)) return;
+                DismissDaily();
                 RestartCountdown();
                 SaveState();
             }
@@ -688,9 +723,205 @@ namespace BetterWallpaper
                 ApplyTimingChange(old.timingMode, old.targetDays, old.intervalSeconds);
                 InitWatchers();
                 SyncStartupRegistry();
+                fitChanged |= DailySettingsChanged(old);
                 SaveState();
             }
             if (fitChanged) ApplyCurrentWallpaper();
+            ClearDailyCache();
+        }
+
+        // ---- photo of the day ----
+        // It is shown in front of the slideshow, which keeps its own current image and order.
+
+        private bool DailyReady { get { return _daily.id != null && File.Exists(_daily.file); } }
+        private bool DailyShowing { get { return _config.dailyPhoto && _daily.showing && DailyReady; } }
+        private bool DailyAllDay { get { return _config.dailyPhotoMode == "day"; } }
+        private string OnDesktop { get { return DailyShowing ? _daily.file : _state.currentWallpaperPath; } }
+
+        private void LoadDaily()
+        {
+            LoadResult ignored;
+            _daily = SafeFile.Load<DailyPhoto>(_dailyPath, delegate(string t)
+            {
+                var p = _json.Deserialize<DailyPhoto>(t);
+                if (p.id != null) DailyPhotos.Start(p);
+                return p;
+            }, out ignored) ?? new DailyPhoto();
+            if (!DailyReady) _daily = new DailyPhoto { waitingSinceUtc = _daily.waitingSinceUtc };
+            else if (_config.dailyPhoto) _dailyNextUtc = DailyPhotos.Start(_daily).AddHours(24);
+            TrackWaiting();
+        }
+
+        private void SaveDaily()
+        {
+            TrackWaiting();
+            TrySave(_dailyPath, _daily);
+        }
+
+        // Time spent waiting behind an all-day photo does not count toward "finish in X days".
+        private void TrackWaiting()
+        {
+            bool waiting = DailyShowing && DailyAllDay;
+            DateTime now = DateTime.UtcNow, since, start;
+            if (waiting && _daily.waitingSinceUtc == null) _daily.waitingSinceUtc = now.ToString("o");
+            if (waiting || _daily.waitingSinceUtc == null) return;
+            if (TryUtc(_daily.waitingSinceUtc, out since) && TryUtc(_state.targetStartUtc, out start) && now > since)
+                _state.targetStartUtc = (start + (now - (since > start ? since : start))).ToString("o");
+            _daily.waitingSinceUtc = null;
+        }
+
+        private static bool TryUtc(string text, out DateTime utc)
+        {
+            return DateTime.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out utc);
+        }
+
+        private bool DismissDaily()
+        {
+            if (!DailyShowing || _index.Images.Count == 0) return false;
+            _daily.showing = false;
+            SaveDaily();
+            return true;
+        }
+
+        private void ShowDaily()
+        {
+            _daily.showing = true;
+            SaveDaily();
+            RestartCountdown();
+            SaveState();
+        }
+
+        // Called with the lock held. True means the desktop has to change.
+        private bool DailySettingsChanged(ServiceConfig old)
+        {
+            if (!_config.dailyPhoto)
+            {
+                if (_daily.id == null) return false;
+                bool wasUp = _daily.showing;
+                _daily.showing = false;
+                TrackWaiting();
+                _daily = new DailyPhoto();
+                _dailyProblem = null;
+                SaveDaily();
+                return wasUp;
+            }
+            if (!old.dailyPhoto) { _dailyNextUtc = DateTime.MinValue; _dailyFailures = 0; }
+            if (!DailyReady) return false;
+            if (_config.dailyPhotoKeep && !old.dailyPhotoKeep) KeepDaily();
+            if (_config.dailyPhotoMode == old.dailyPhotoMode) return false;
+            // Choosing all day puts it back up. Leaving all day gives it one more turn.
+            bool change = DailyAllDay && !_daily.showing;
+            if (change || _daily.showing) ShowDaily();
+            return change;
+        }
+
+        private void KeepDaily()
+        {
+            if (!DailyReady) return;
+            try { _daily.savedAs = DailyPhotos.SaveCopy(_daily.file, _dailyKept, DailyPhotos.NameFor(_daily)); _dailyProblem = null; }
+            catch (Exception ex) { _dailyProblem = "The photo could not be kept: " + ex.Message; }
+            SaveDaily();
+        }
+
+        // Shows today's photo again, after looking for a newer one when it is a day old.
+        private void ShowDailyNow()
+        {
+            bool old;
+            lock (_syncLock)
+            {
+                if (!_config.dailyPhoto) return;
+                old = !DailyReady || DateTime.UtcNow >= DailyPhotos.Start(_daily).AddHours(24);
+                if (DailyReady) ShowDaily();
+            }
+            if (DailyReady) ApplyCurrentWallpaper();
+            if (!old) return;
+            _dailyNextUtc = DateTime.MinValue;
+            CheckDaily();
+        }
+
+        private void CheckDaily()
+        {
+            if (!_config.dailyPhoto || _dailyServer == null || _state.isPaused) return;
+            DateTime now = DateTime.UtcNow;
+            // A wait of more than two days means the clock was changed.
+            if (now < _dailyNextUtc && _dailyNextUtc < now.AddHours(48)) return;
+            if (Interlocked.Exchange(ref _dailyBusy, 1) == 1) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { FetchDaily(); }
+                catch (Exception ex)
+                {
+                    _dailyNextUtc = DateTime.UtcNow + DailyPhotos.RetryDelay(++_dailyFailures);
+                    _dailyProblem = "Could not get the Bing photo. Trying again soon. " + ex.Message;
+                }
+                finally { Interlocked.Exchange(ref _dailyBusy, 0); }
+            });
+        }
+
+        private void FetchDaily()
+        {
+            var latest = DailyPhotos.Latest(_dailyServer);
+            bool same;
+            lock (_syncLock)
+            {
+                same = DailyReady && latest.id == _daily.id;
+                if (same) DailyFetched(latest);
+            }
+            if (!same)
+            {
+                Directory.CreateDirectory(_dailyCache);
+                string file = Path.Combine(_dailyCache, Guid.NewGuid().ToString("N") + ".jpg");
+                DailyPhotos.Download(_dailyServer, latest, file, delegate(string p) { return OpenImage(p, true) == OpenResult.Ok; });
+                lock (_syncLock)
+                {
+                    // It may have been switched off or paused during the download.
+                    if (!_config.dailyPhoto || _state.isPaused) { File.Delete(file); return; }
+                    latest.file = file;
+                    latest.waitingSinceUtc = _daily.waitingSinceUtc;
+                    _daily = latest;
+                    DailyFetched(latest);
+                    if (_config.dailyPhotoKeep) KeepDaily();
+                    ShowDaily();
+                }
+                ApplyCurrentWallpaper();
+            }
+            ClearDailyCache();
+        }
+
+        private void DailyFetched(DailyPhoto latest)
+        {
+            _dailyFailures = 0;
+            _dailyProblem = null;
+            _dailyNextUtc = DailyPhotos.NextCheck(latest, DateTime.UtcNow);
+        }
+
+        // Deletes photos that are no longer today's. Only this app's own cache folder is touched.
+        private void ClearDailyCache()
+        {
+            lock (_syncLock)
+            {
+                if (!Directory.Exists(_dailyCache) || (_dailyBusy == 1 && _config.dailyPhoto && !DailyReady)) return;
+                foreach (string f in Directory.GetFiles(_dailyCache, "*.jpg"))
+                    if (!string.Equals(f, _daily.file, StringComparison.OrdinalIgnoreCase)) try { File.Delete(f); } catch { }
+            }
+        }
+
+        private object DailyStatus()
+        {
+            return new
+            {
+                enabled = _config.dailyPhoto,
+                allDay = DailyAllDay,
+                showing = DailyShowing,
+                ready = DailyReady,
+                title = _daily.title,
+                place = _daily.place,
+                credit = _daily.credit,
+                saved = _daily.savedAs != null && File.Exists(_daily.savedAs),
+                folder = _dailyKept,
+                problem = _config.dailyPhoto ? _dailyProblem : null
+            };
         }
 
         // Choosing "finish in X days" counts from the moment it is chosen.
@@ -709,6 +940,8 @@ namespace BetterWallpaper
         private void OnTimerTick(object sender, EventArgs e)
         {
             if (++_ticks % (_testMode ? 5 : ReconnectEveryTicks) == 0) CheckForReturningFolders();
+
+            CheckDaily();
 
             // A long gap means the PC was asleep, which does not count.
             DateTime now = DateTime.UtcNow;
@@ -731,9 +964,10 @@ namespace BetterWallpaper
                 _partialSecond -= seconds;
 
                 CycleTiming.AddUsage(_state, seconds, DateTime.Now);
-                _state.remainingSeconds -= seconds;
                 _secondsSinceSave += seconds;
-                if (_state.remainingSeconds <= 0) shouldAdvance = true;
+                bool waiting = DailyShowing && DailyAllDay;
+                if (!waiting) _state.remainingSeconds -= seconds;
+                if (!waiting && _state.remainingSeconds <= 0) shouldAdvance = true;
                 else if (_secondsSinceSave >= SaveEverySeconds) SaveState();
             }
             finally { Monitor.Exit(_syncLock); }
@@ -834,6 +1068,9 @@ namespace BetterWallpaper
             if (path == "/next") NextWallpaper();
             else if (path == "/prev") PreviousWallpaper();
             else if (path == "/pause") TogglePause();
+            else if (path == "/daily-show") ShowDailyNow();
+            else if (path == "/daily-save") lock (_syncLock) { KeepDaily(); }
+            else if (path == "/favorite" && string.IsNullOrEmpty(target) && DailyShowing) { }
             else if (path == "/favorite") ToggleFavoritePath(string.IsNullOrEmpty(target) ? _state.currentWallpaperPath : target);
             else if (path == "/set-active") SetActivePath(target);
             else if (path == "/pin-next") PinNextPath(target);
@@ -879,7 +1116,7 @@ namespace BetterWallpaper
                     folder = Path.GetFileName(Path.GetDirectoryName(file) ?? ""),
                     isFavorite = _favorites.Images.Contains(file),
                     shown = shownSet.Contains(file),
-                    isCurrent = string.Equals(file, _state.currentWallpaperPath, StringComparison.OrdinalIgnoreCase),
+                    isCurrent = string.Equals(file, OnDesktop, StringComparison.OrdinalIgnoreCase),
                     isNext = string.Equals(file, next, StringComparison.OrdinalIgnoreCase)
                 });
             }
@@ -899,7 +1136,8 @@ namespace BetterWallpaper
             return _json.Serialize(new
             {
                 cycleNumber = _state.cycleNumber,
-                currentWallpaper = _state.currentWallpaperPath,
+                currentWallpaper = OnDesktop,
+                daily = DailyStatus(),
                 nextWallpaper = next.FirstOrDefault(),
                 upcoming = next.Skip(1).ToList(),
                 queueRemaining = turns,
@@ -912,7 +1150,7 @@ namespace BetterWallpaper
                 targetDays = _config.targetDays,
                 daysLeft = CycleTiming.DaysLeft(_state, turns, interval, DateTime.Now),
                 isPaused = _state.isPaused,
-                isFavorite = _state.currentWallpaperPath != null && _favorites.Images.Contains(_state.currentWallpaperPath),
+                isFavorite = !DailyShowing && _state.currentWallpaperPath != null && _favorites.Images.Contains(_state.currentWallpaperPath),
                 historyCount = _state.history.Count,
                 problems = Problems()
             });
@@ -953,7 +1191,9 @@ namespace BetterWallpaper
                         startOnBoot = _config.startOnBoot,
                         autoScanNewFiles = _config.autoScanNewFiles,
                         pauseOnBattery = _config.pauseOnBattery,
-                        avoidConsecutiveDuplicates = _config.avoidConsecutiveDuplicates
+                        avoidConsecutiveDuplicates = _config.avoidConsecutiveDuplicates,
+                        dailyPhotoMode = _config.dailyPhotoMode,
+                        dailyPhotoKeep = _config.dailyPhotoKeep
                     },
                     folders = foldersOut,
                     favorites = favorites.Select(delegate(FavoriteFile f) { return FavoriteStore.NameOf(f.path); }).ToList(),
@@ -1034,6 +1274,10 @@ namespace BetterWallpaper
                     if (settingsObj.ContainsKey("autoScanNewFiles")) _config.autoScanNewFiles = Convert.ToBoolean(settingsObj["autoScanNewFiles"]);
                     if (settingsObj.ContainsKey("pauseOnBattery")) _config.pauseOnBattery = Convert.ToBoolean(settingsObj["pauseOnBattery"]);
                     if (settingsObj.ContainsKey("avoidConsecutiveDuplicates")) _config.avoidConsecutiveDuplicates = Convert.ToBoolean(settingsObj["avoidConsecutiveDuplicates"]);
+
+                    // Whether the photo of the day is on stays as it is here, because it goes online.
+                    if (settingsObj.ContainsKey("dailyPhotoMode")) _config.dailyPhotoMode = Convert.ToString(settingsObj["dailyPhotoMode"]) == "day" ? "day" : "first";
+                    if (settingsObj.ContainsKey("dailyPhotoKeep")) _config.dailyPhotoKeep = Convert.ToBoolean(settingsObj["dailyPhotoKeep"]);
 
                     var importedFolders = root.ContainsKey("folders") ? root["folders"] as System.Collections.ArrayList : null;
                     if (importedFolders != null)

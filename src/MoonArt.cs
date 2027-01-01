@@ -163,6 +163,11 @@ namespace BetterWallpaper
                             g.DrawPath(pen, p);
                         }
                         break;
+                    case "save":
+                        g.DrawLine(pen, 12, 4.5f, 12, 14.5f);
+                        g.DrawLines(pen, new[] { new PointF(7.8f, 10.5f), new PointF(12, 14.7f), new PointF(16.2f, 10.5f) });
+                        g.DrawLine(pen, 5.5f, 19, 18.5f, 19);
+                        break;
                     case "scan":
                         g.DrawArc(pen, 5, 5, 14, 14, -40, 265);
                         g.DrawLines(pen, new[] { new PointF(3.4f, 6.6f), new PointF(7.1f, 7f), new PointF(6.7f, 10.7f) });

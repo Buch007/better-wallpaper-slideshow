@@ -781,6 +781,90 @@ internal static class Tests
         }
     }
 
+    // ---- photo of the day ----
+    private const string Feed = "{\"images\":[{\"startdate\":\"20270101\",\"fullstartdate\":\"202701010800\",\"urlbase\":\"/th?id=OHR.TreeLions_EN-US3182095366\",\"title\":\"New Year naps\",\"copyright\":\"Lions (resting) in a tree, Tanzania (\u00a9 Photoservice/Getty Images Plus)\"}]}";
+
+    private static void DailyPhotoDetails()
+    {
+        var p = DailyPhotos.Parse(Feed);
+        Equal("/th?id=OHR.TreeLions_EN-US3182095366", p.id, "id");
+        Equal("New Year naps", p.title, "title");
+        Equal("Lions (resting) in a tree, Tanzania", p.place, "place");
+        Equal("Photoservice/Getty Images Plus", p.credit, "credit");
+        Equal(new DateTime(2027, 1, 1, 8, 0, 0), DailyPhotos.Start(p), "start");
+        Equal("2027-01-01 New Year naps.jpg", DailyPhotos.NameFor(p), "file name");
+        p.title = "A/B: \"what?\"  ";
+        Equal("2027-01-01 AB what.jpg", DailyPhotos.NameFor(p), "file name without forbidden characters");
+        p = DailyPhotos.Parse(Feed.Replace("New Year naps", "").Replace(" (\u00a9 Photoservice/Getty Images Plus)", ""));
+        Equal("Lions (resting) in a tree, Tanzania", p.title, "place stands in for a missing title");
+        Equal("", p.credit, "no credit");
+        foreach (string bad in new[] { "", "{}", "<html>", "{\"images\":[]}", Feed.Replace("/th?id=", "//evil.example/"), Feed.Replace("TreeLions", "../x&y") })
+        {
+            bool refused = false;
+            try { DailyPhotos.Parse(bad); } catch { refused = true; }
+            Check(refused, "accepted: " + bad);
+        }
+    }
+
+    private static void DailyPhotoTiming()
+    {
+        var p = DailyPhotos.Parse(Feed);
+        DateTime start = new DateTime(2027, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        DateTime next = DailyPhotos.NextCheck(p, start.AddHours(3));
+        Check(next >= start.AddHours(24) && next <= start.AddHours(24.2), "once the next photo is due: " + next);
+        next = DailyPhotos.NextCheck(p, start.AddHours(25));
+        Equal(start.AddHours(25.5), next, "late photo is looked for every half hour");
+        Equal(1.0, DailyPhotos.RetryDelay(1).TotalMinutes, "first retry");
+        Equal(15.0, DailyPhotos.RetryDelay(50).TotalMinutes, "longest wait");
+    }
+
+    private static void DailyPhotoCopies()
+    {
+        string d = TempDir();
+        try
+        {
+            string a = Path.Combine(d, "a.jpg"), folder = Path.Combine(d, "kept");
+            File.WriteAllText(a, "one");
+            string first = DailyPhotos.SaveCopy(a, folder, "x.jpg");
+            Equal(Path.Combine(folder, "x.jpg"), first, "saved");
+            Equal(first, DailyPhotos.SaveCopy(a, folder, "x.jpg"), "saving again changes nothing");
+            File.WriteAllText(first, "your own edit");
+            string second = DailyPhotos.SaveCopy(a, folder, "x.jpg");
+            Check(second != first && File.ReadAllText(first) == "your own edit" && File.ReadAllText(second) == "one", "another file was replaced");
+            Equal(2, Directory.GetFiles(folder).Length, "files");
+        }
+        finally { Directory.Delete(d, true); }
+    }
+
+    // The connection closes halfway through both sizes.
+    private static void DailyPhotoCutShort()
+    {
+        string d = TempDir();
+        var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        try
+        {
+            var thread = new System.Threading.Thread(delegate()
+            {
+                for (int i = 0; i < 2; i++)
+                    using (var c = server.AcceptTcpClient())
+                    {
+                        c.GetStream().Read(new byte[4096], 0, 4096);
+                        byte[] reply = System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\nhalf");
+                        c.GetStream().Write(reply, 0, reply.Length);
+                    }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+            bool refused = false;
+            string file = Path.Combine(d, "x.jpg");
+            try { DailyPhotos.Download("http://127.0.0.1:" + ((System.Net.IPEndPoint)server.LocalEndpoint).Port, DailyPhotos.Parse(Feed), file, delegate { return true; }); }
+            catch { refused = true; }
+            Check(refused && Directory.GetFiles(d).Length == 0, "half a photo was accepted");
+        }
+        finally { server.Stop(); Directory.Delete(d, true); }
+    }
+
     private static int Main()
     {
         Run("every image shown, favorites spread, no repeats", FullCoverageAndTurns);
@@ -817,6 +901,10 @@ internal static class Tests
         Run("favorite with copies", FavoriteCopies);
         Run("old favorite names", OldFavoriteNames);
         Run("imported favorites", ImportedFavorites);
+        Run("photo of the day details", DailyPhotoDetails);
+        Run("photo of the day timing", DailyPhotoTiming);
+        Run("photo of the day copies", DailyPhotoCopies);
+        Run("photo of the day cut short", DailyPhotoCutShort);
         Console.WriteLine(_passed + " passed, " + _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }

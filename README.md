@@ -29,9 +29,19 @@ The tray icon is the same moon. Right-click it for the next image, next, previou
 - Favorites go in rounds. Each round is in a new random order, and every favorite is shown before any comes up again.
 - Identical copies of an image count as one.
 - If a folder is disconnected, its progress is kept until it returns.
-- Your image files are never changed, and the app does not send anything over the internet.
+- Your image files are never changed, and the app stays offline unless you switch on the Bing photo of the day.
 
 Settings and progress are stored in `%LOCALAPPDATA%\BetterWallpaper`.
+
+## Bing photo of the day
+
+Off unless you switch it on in Settings. The app then gets each day's photo from Bing in its largest size, usually 4K.
+
+- **First each day** shows it for one turn, then your own images go on. **All day** keeps it up until the next one, while your own images wait.
+- **Delete it** removes each photo when the next one arrives. **Keep it** also saves a copy in `Pictures\Bing Wallpapers`.
+- It does not count toward your cycle.
+
+The app asks Bing for the photo for your region and sends nothing else about you or your images. The photos belong to their photographers, so use them as wallpaper only. This is not an official Microsoft service and could stop working.
 
 ## Update or uninstall
 
@@ -50,6 +60,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\build.ps1
 - `tests\run-tests.ps1` checks the queue, timing, saving and scanning rules.
 - `tests\upgrade-test.ps1` checks the full app on a copy of your settings.
 - `tests\window-test.ps1` presses the window's controls on a small made-up library.
+- `tests\daily-test.ps1` checks the photo of the day with a stand-in for Bing.
 - `tests\setup-test.ps1` installs, updates and uninstalls in a temporary folder.
 
 Made by buch. If you enjoy the app, you can [buy me a coffee](https://buymeacoffee.com/buch).

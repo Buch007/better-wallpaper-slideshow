@@ -10,6 +10,9 @@
   "autoScanNewFiles": true,
   "pauseOnBattery": false,
   "avoidConsecutiveDuplicates": true,
+  "dailyPhoto": false,
+  "dailyPhotoMode": "first",
+  "dailyPhotoKeep": false,
   "folders": [],
   "favorites": []
 }
